@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 import {readFileSync} from "node:fs";
 import {sync} from "./sync.mjs";
+import {berry} from "./lib/berry.mjs";
 import {terminal, Cancelled} from "./lib/terminal.mjs";
 import {connect, devices, invite, redeem, remember} from "./lib/pair.mjs";
-import {dir, labels, load, memory, origin, overview, pool, roles, root, setup} from "./lib/workstation.mjs";
+import {dir, labels, load, memory, memoryServer, origin, overview, pool, roles, root, setup} from "./lib/workstation.mjs";
+
+async function confirm(label) {
+  const ui = terminal();
+  try {
+    if (!await ui.confirm(label)) throw new Cancelled();
+  } finally { ui.close(); }
+}
 
 async function interactive(command, profile) {
   const ui = terminal();
@@ -49,6 +57,7 @@ async function pairing(ui, command, profile) {
 }
 
 async function main([command, ...args]) {
+  if (command === "berry" && args[0] === "check") return berry("check");
   const profile = load();
   if (command === "receive") {
     try {
@@ -59,6 +68,15 @@ async function main([command, ...args]) {
   }
   if (command === "setup") return interactive(command, profile);
   if (!profile) throw Error("Run workflow.cmd setup first.");
+  if (command === "berry") {
+    if (!profile.berry) throw Error("Enable Berry review roles in setup first.");
+    const goal = args.slice(1).join(" ").trim();
+    if (args[0] !== "run" || !goal) throw Error('Use workflow berry run "task".');
+    console.log("Project  " + process.cwd());
+    console.log("Berry can edit files and run commands. Your configured provider may charge for this run.");
+    await confirm("Start this review?");
+    return berry("run", goal);
+  }
   if (command === "invite" || command === "pair") return interactive(command, profile);
   if (command === "sync") {
     if (!profile.updates) throw Error("Automatic updates are off.");
@@ -66,6 +84,14 @@ async function main([command, ...args]) {
   }
   if (command === "night") return pool(profile, "night");
   if (command === "memory") return memory(profile, args.join(" "));
+  if (command === "memory-mcp") return memoryServer(profile);
+  if (command === "memory-server") {
+    if (!profile.memory) throw Error("Enable Agent Memory in setup first.");
+    console.log("Any local process can read chats and secrets and change memory facts without a login.");
+    console.log("Use the printed MCP URL for this session. Press Ctrl+C to stop.");
+    await confirm("Share this index on this computer?");
+    return memoryServer(profile, true);
+  }
   if (["run", "queue", "remove"].includes(command)) return pool(profile, command, args[0]);
   if (command && command !== "status") throw Error("Run workflow.cmd for available commands.");
   overview(profile);
@@ -81,7 +107,12 @@ async function main([command, ...args]) {
     console.log("\nworkflow setup   Change settings\nworkflow status  Computers and jobs");
     if (profile.role === "main") console.log("workflow invite  Add a computer");
     if (["worker", "laptop"].includes(profile.role)) console.log("workflow pair    Join a main computer");
-    if (profile.memory) console.log("workflow memory <query>  Search local logs");
+    if (profile.memory) {
+      console.log("workflow memory <query>  Search local logs");
+      console.log("workflow memory-mcp  Connect one client over standard input and output");
+      console.log("workflow memory-server  Share memory on this computer");
+    }
+    if (profile.berry) console.log('workflow berry run "task"  Start a review');
     if (profile.pool && profile.role !== "worker") console.log("workflow run|queue|remove <branch>  Manage checks");
     console.log("\nIn PowerShell, use workflow.cmd.");
   }

@@ -25,7 +25,22 @@ One code permits one exchange. SSH authenticates the account and host. The devic
 
 ## Options
 
-**Agent Memory** indexes local Claude and Codex logs in plaintext, including any secrets in them. Run `workflow.cmd memory "search text"` to refresh and search the index. Turning it off keeps the database in `~/.workflow-tools/workstation-memory.db`. Setup does not register a server with agents.
+### Agent Memory
+
+Select **Agent Memory** to index local Claude and Codex logs in plaintext, including any secrets in them. Run `workflow.cmd memory "search text"` to refresh and search the index. Turning it off keeps the database in `~/.workflow-tools/workstation-memory.db`. Setup does not register clients or open a port.
+
+To let agents use the same facts, notes and transcripts, choose one method.
+
+* For a trusted MCP client, set the command to `node.exe`. Use the full path to `workflow.mjs` in your setup checkout as the first argument and `memory-mcp` as the second. This uses standard input and output. Each client starts its own process with the same index.
+* To share one process, run `workflow.cmd memory-server` and confirm. Use the printed HTTP address for this session only. Any program on this computer can read the index and change facts without a login. Press Ctrl+C to stop the server.
+
+Clients can send results to their model providers. Stop running clients and servers before you disable memory. Pairing never transfers this index. See [Agent Memory](../tools/agent-memory/README.md) for source folders and retention.
+
+### Berry review roles
+
+Select **Berry review roles** if you already use Berry in WSL. Run `workflow.cmd berry check` to check the package without a model. From a clean project, use `workflow.cmd berry run "your task"`. Review [the roles and provider requirements](../tools/berry/README.md) first.
+
+### Updates and builds
 
 **Automatic updates** run hourly on a clean main checkout. They apply rules only to selected agents. Use setup to turn them off.
 

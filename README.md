@@ -20,4 +20,6 @@ For one computer, choose **Standalone**. Use the arrow keys to move, Space to se
 
 Keep the checkout. The command and skill links use it. Sign in to your agents separately.
 
+Choose [Berry review roles](tools/berry/README.md) for a change with independent checks or [Agent Memory](docs/setup.md#agent-memory) to share a local index between agents. Both start off.
+
 [Pair computers and configure builds](docs/setup.md) | [Private rules](GUIDE.md#your-private-layer) | [Linux, macOS and manual setup](GUIDE.md#install) | [All tools](GUIDE.md)

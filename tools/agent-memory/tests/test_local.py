@@ -41,6 +41,17 @@ class LocalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.create_http_server(None, host="0.0.0.0", port=0)
 
+    def test_fresh_port_never_reuses_a_different_index(self):
+        with patch.object(server, "health_check") as probe, patch.object(server, "Memory") as memory, \
+                patch.object(server, "create_http_server") as create:
+            httpd = create.return_value
+            httpd.server_address = ("127.0.0.1", 12345)
+            server.serve_http(port=0)
+            probe.assert_not_called()
+            create.assert_called_once_with(memory.return_value, host="127.0.0.1", port=0)
+            httpd.serve_forever.assert_called_once()
+            httpd.server_close.assert_called_once()
+
     def test_invalid_selection_never_scans_defaults(self):
         with patch.dict(os.environ, {"AGENT_MEMORY_ONLY_ROOTS": "other=."}):
             with self.assertRaises(ValueError):
