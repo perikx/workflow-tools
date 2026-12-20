@@ -13,6 +13,12 @@ class Event:
     text: str
     ts: str | None = None
     tool: str | None = None
+    call_id: str | None = None
+    original_chars: int = field(init=False)
+
+    def __post_init__(self):
+        self.original_chars = len(self.text)
+        self.text = _clip(self.text)
 
 
 @dataclass
@@ -183,24 +189,24 @@ def parse_claude(d: dict) -> LineResult:
     content = msg.get("content")
     if isinstance(content, str):
         if content.strip():
-            r.events.append(Event(role, "text", _clip(content), ts))
+            r.events.append(Event(role, "text", content, ts))
         return r
     for item in content or []:
         if not isinstance(item, dict):
             continue
         it = item.get("type")
         if it == "text" and item.get("text", "").strip():
-            r.events.append(Event(role, "text", _clip(item["text"]), ts))
+            r.events.append(Event(role, "text", item["text"], ts))
         elif it == "thinking" and item.get("thinking", "").strip():
-            r.events.append(Event(role, "thinking", _clip(item["thinking"]), ts))
+            r.events.append(Event(role, "thinking", item["thinking"], ts))
         elif it == "tool_use":
             name = item.get("name")
-            r.events.append(Event(role, "tool_use", _clip(_dump(item.get("input"))), ts, name))
+            r.events.append(Event(role, "tool_use", _dump(item.get("input")), ts, name, item.get("id")))
             if item.get("id") and name:
                 r.tool_uses.append((str(item["id"]), str(name), ts))
         elif it == "tool_result":
             flat = _flatten(item.get("content"))
-            r.events.append(Event("tool", "tool_result", _clip(flat), ts))
+            r.events.append(Event("tool", "tool_result", flat, ts, call_id=item.get("tool_use_id")))
             if item.get("tool_use_id"):
                 r.tool_results.append((str(item["tool_use_id"]), ts, bool(item.get("is_error")), len(flat)))
     return r
@@ -223,19 +229,19 @@ def parse_codex(d: dict) -> LineResult:
             return r
         text = _flatten(p.get("content"))
         if text.strip():
-            r.events.append(Event(role, "text", _clip(text), ts))
+            r.events.append(Event(role, "text", text, ts))
     elif pt == "reasoning":
         text = _flatten(p.get("summary"))
         if text.strip():
-            r.events.append(Event("assistant", "thinking", _clip(text), ts))
+            r.events.append(Event("assistant", "thinking", text, ts))
     elif pt in ("function_call", "custom_tool_call", "local_shell_call", "web_search_call"):
         body = p.get("arguments") if pt == "function_call" else p.get("input") or p.get("action")
-        r.events.append(Event("assistant", "tool_use", _clip(_dump(body)), ts, p.get("name") or pt))
+        r.events.append(Event("assistant", "tool_use", _dump(body), ts, p.get("name") or pt, p.get("call_id")))
     elif pt in ("function_call_output", "custom_tool_call_output"):
         out = p.get("output")
         if isinstance(out, dict):
             out = out.get("content") or out.get("output") or out
-        r.events.append(Event("tool", "tool_result", _clip(_flatten(out) if not isinstance(out, dict) else _dump(out)), ts))
+        r.events.append(Event("tool", "tool_result", _flatten(out) if not isinstance(out, dict) else _dump(out), ts, call_id=p.get("call_id")))
     return r
 
 

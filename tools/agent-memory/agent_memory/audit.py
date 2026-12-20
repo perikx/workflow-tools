@@ -139,7 +139,7 @@ def audit(
 ) -> dict:
     cutoff = since or default_since(days)
     by_kind_rows = conn.execute(
-        "SELECT role, kind, count(*) AS n, sum(length(text)) AS bytes, avg(length(text)) AS avg_ch "
+        "SELECT role, kind, count(*) AS n, sum(coalesce(original_chars, length(text))) AS bytes, avg(coalesce(original_chars, length(text))) AS avg_ch "
         "FROM events WHERE ts >= ? GROUP BY role, kind ORDER BY bytes DESC",
         (cutoff,),
     ).fetchall()
@@ -158,7 +158,7 @@ def audit(
 
     sess_row = conn.execute(
         "WITH per_s AS ("
-        "  SELECT session_id, sum(length(text)) / 4.0 AS tok FROM events WHERE ts >= ? GROUP BY session_id"
+        "  SELECT session_id, sum(coalesce(original_chars, length(text))) / 4.0 AS tok FROM events WHERE ts >= ? GROUP BY session_id"
         ") SELECT count(*) AS total, "
         "coalesce(sum(CASE WHEN tok > ? THEN 1 ELSE 0 END), 0) AS over_large, "
         "coalesce(sum(CASE WHEN tok > ? THEN 1 ELSE 0 END), 0) AS over_huge "
@@ -172,7 +172,7 @@ def audit(
     cold_rows = conn.execute(
         "WITH ordered AS ("
         "  SELECT session_id, ts, role, kind, "
-        "         sum(length(text)) OVER (PARTITION BY session_id ORDER BY turn) / 4.0 AS cum_tok, "
+        "         sum(coalesce(original_chars, length(text))) OVER (PARTITION BY session_id ORDER BY turn) / 4.0 AS cum_tok, "
         "         lag(ts) OVER (PARTITION BY session_id ORDER BY turn) AS prev_ts "
         "  FROM events WHERE ts >= ?"
         ") SELECT role, kind, "
@@ -196,15 +196,16 @@ def audit(
             cold_resumes[bucket]["sessions_over_long_gap"] += r["sessions_long"]
 
     tool_rows = conn.execute(
-        "WITH ordered AS ("
-        "  SELECT session_id, turn, kind, tool, length(text) AS len, "
-        "         lag(kind) OVER (PARTITION BY session_id ORDER BY turn) AS prev_kind, "
-        "         lag(tool) OVER (PARTITION BY session_id ORDER BY turn) AS prev_tool "
-        "  FROM events WHERE ts >= ?"
-        ") SELECT prev_tool AS tool, count(*) AS calls, sum(len) AS bytes, avg(len) AS avg_ch "
-        "FROM ordered "
-        "WHERE kind = 'tool_result' AND prev_kind = 'tool_use' AND prev_tool IS NOT NULL "
-        "GROUP BY prev_tool ORDER BY bytes DESC LIMIT ?",
+        "WITH results AS ("
+        "  SELECT coalesce(r.original_chars, length(r.text)) AS len, "
+        "    CASE WHEN r.call_id IS NULL THEN ("
+        "      SELECT tool FROM events WHERE session_id=r.session_id AND turn=r.turn-1 AND kind='tool_use'"
+        "    ) ELSE ("
+        "      SELECT tool FROM events WHERE session_id=r.session_id AND call_id=r.call_id "
+        "      AND turn<r.turn AND kind='tool_use' ORDER BY turn DESC LIMIT 1"
+        "    ) END AS tool FROM events r WHERE r.kind='tool_result' AND r.ts >= ?"
+        ") SELECT tool, count(*) AS calls, sum(len) AS bytes, avg(len) AS avg_ch "
+        "FROM results WHERE tool IS NOT NULL GROUP BY tool ORDER BY bytes DESC LIMIT ?",
         (cutoff, top_tools),
     ).fetchall()
     top_tool_list = [
@@ -220,7 +221,7 @@ def audit(
 
     heavy_rows = conn.execute(
         "WITH per_s AS ("
-        "  SELECT session_id, count(*) AS events, round(sum(length(text)) / 4.0) AS est_tokens "
+        "  SELECT session_id, count(*) AS events, round(sum(coalesce(original_chars, length(text))) / 4.0) AS est_tokens "
         "  FROM events WHERE ts >= ? GROUP BY session_id ORDER BY est_tokens DESC LIMIT ?"
         ") SELECT p.session_id, p.events, p.est_tokens, s.source, s.cwd, s.title "
         "FROM per_s p LEFT JOIN sessions s ON s.id = p.session_id ORDER BY p.est_tokens DESC",

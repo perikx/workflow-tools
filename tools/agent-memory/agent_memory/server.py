@@ -59,7 +59,7 @@ TOOLS = [
     },
     {
         "name": "memory_query",
-        "description": "Run one read-only SQL query (SQLite). Tables: sessions(id, source, cwd, title, started, ended, n_events, file), events(seq, session_id, turn, ts, role, kind, tool, text, file, line_offset, line_uid), events_fts(text, tool) FTS5 with rowid = events.seq, pointers(id, session_id, from_turn, to_turn, label, kind, created), pointers_fts(label), facts(id, key, value, sources, created, superseded_by, hits, last_hit). Claude API usage: api_calls(message_id, session_id, ts, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, total_input_tokens), compactions(id, session_id, ts, trigger, pre_tokens, post_tokens, duration_ms, line_uid), tool_outcomes(tool_use_id, session_id, ts, tool, is_error, result_chars). At most 200 rows are returned.",
+        "description": "Run one read-only SQL query (SQLite). Tables: sessions(id, source, cwd, title, started, ended, n_events, file), events(seq, session_id, turn, ts, role, kind, tool, text, file, line_offset, line_uid, original_chars, call_id), events_fts(text, tool) FTS5 with rowid = events.seq, pointers(id, session_id, from_turn, to_turn, label, kind, created), pointers_fts(label), facts(id, key, value, sources, created, superseded_by, hits, last_hit). Claude API usage: api_calls(message_id, session_id, ts, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, total_input_tokens), compactions(id, session_id, ts, trigger, pre_tokens, post_tokens, duration_ms, line_uid), tool_outcomes(tool_use_id, session_id, ts, tool, is_error, result_chars). At most 200 rows are returned.",
         "inputSchema": {"type": "object", "properties": {"sql": {"type": "string"}}, "required": ["sql"]},
     },
     {
@@ -184,8 +184,15 @@ class Memory:
         if name == "memory_query":
             ro = store.connect_readonly()
             try:
+                ro.execute("SELECT rowid FROM events_fts LIMIT 0")
+                ro.execute("SELECT rowid FROM pointers_fts LIMIT 0")
                 allowed = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
-                ro.set_authorizer(lambda op, *_: sqlite3.SQLITE_OK if op in allowed else sqlite3.SQLITE_DENY)
+                def authorize(op, name, value, *_):
+                    if op == sqlite3.SQLITE_PRAGMA and name == "data_version" and value is None:
+                        return sqlite3.SQLITE_OK
+                    return sqlite3.SQLITE_OK if op in allowed else sqlite3.SQLITE_DENY
+
+                ro.set_authorizer(authorize)
                 cur = ro.execute(a["sql"])
                 cols = [d[0] for d in cur.description or []]
                 rows = cur.fetchmany(200)

@@ -28,3 +28,5 @@ The default MCP server runs over standard input and output. It indexes new lines
 For multiple clients on a trusted single-user machine, start `python -m agent_memory daemon` and add `--http` to registration. The local HTTP endpoint has no authentication. Other local processes can read the index. Use `python -m agent_memory health` to check it. Stop it with Ctrl+C.
 
 Run `python -B -m unittest discover` to test with temporary transcripts.
+
+The audit estimates tokens from the original character count of each new event. Older index entries lack original lengths and call IDs. For those entries it uses the stored text and adjacent calls. To recalculate from existing transcripts, ingest them into a new database and keep the old one for its notes and history.

@@ -96,6 +96,20 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=60000")
     conn.execute(f"PRAGMA journal_size_limit={WAL_LIMIT_BYTES}")
     conn.executescript(SCHEMA)
+    if {"original_chars", "call_id"} <= {row["name"] for row in conn.execute("PRAGMA table_info(events)")}:
+        return conn
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
+        if "original_chars" not in cols:
+            conn.execute("ALTER TABLE events ADD COLUMN original_chars INTEGER")
+        if "call_id" not in cols:
+            conn.execute("ALTER TABLE events ADD COLUMN call_id TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS events_call ON events(session_id, call_id, turn) WHERE call_id IS NOT NULL")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     return conn
 
 
@@ -280,14 +294,14 @@ def _ingest_file(conn: sqlite3.Connection, source: str, path: Path, st: os.stat_
                     if ev.text in links:
                         continue
                     links.add(ev.text)
-                rows.append((sid, turn, ev.ts, ev.role, ev.kind, ev.tool, ev.text, str(path), line_offset, r.line_uid))
+                rows.append((sid, turn, ev.ts, ev.role, ev.kind, ev.tool, ev.text, str(path), line_offset, r.line_uid, ev.original_chars, ev.call_id))
                 turn += 1
                 n += 1
                 if ev.ts:
                     first_ts = first_ts or ev.ts
                     last_ts = ev.ts
         conn.executemany(
-            "INSERT INTO events(session_id, turn, ts, role, kind, tool, text, file, line_offset, line_uid) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO events(session_id, turn, ts, role, kind, tool, text, file, line_offset, line_uid, original_chars, call_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             rows)
         _persist_metrics(conn, api_rows, comp_rows, use_rows, res_rows)
         conn.execute(
