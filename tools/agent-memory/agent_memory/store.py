@@ -415,7 +415,7 @@ def refresh_session_pointer(conn: sqlite3.Connection, sid: str) -> None:
 
 def _short(text: str, n: int) -> str:
     text = " ".join(text.split())
-    return text if len(text) <= n else text[: n - 1] + "â€¦"
+    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -459,7 +459,7 @@ def search_events(conn, query: str, limit: int = 20, session_id: str | None = No
     extra = (" AND " + " AND ".join(where)) if where else ""
     sql = (
         "SELECT e.seq, e.session_id, e.turn, e.ts, e.role, e.kind, e.tool, s.cwd, "
-        "snippet(events_fts, 0, 'Â«', 'Â»', ' â€¦ ', 24) AS snip "
+        "snippet(events_fts, 0, '«', '»', ' … ', 24) AS snip "
         "FROM events_fts JOIN events e ON e.seq = events_fts.rowid JOIN sessions s ON s.id = e.session_id "
         f"WHERE events_fts MATCH ?{extra} ORDER BY bm25(events_fts) LIMIT ?")
     return [dict(r) for r in _fts(conn, sql, query, (*params, limit))]
@@ -510,7 +510,7 @@ def newer_mentions(conn, key: str, after_seq: int, limit: int = 3) -> list[dict]
     q = " ".join(f'"{t}"' for t in tokens)
     try:
         rows = conn.execute(
-            "SELECT e.seq, e.session_id, e.turn, e.ts, snippet(events_fts, 0, 'Â«', 'Â»', ' â€¦ ', 16) AS snip "
+            "SELECT e.seq, e.session_id, e.turn, e.ts, snippet(events_fts, 0, '«', '»', ' … ', 16) AS snip "
             "FROM events_fts JOIN events e ON e.seq = events_fts.rowid "
             "WHERE events_fts MATCH ? AND e.seq > ? AND e.role = 'user' AND e.kind = 'text' "
             "ORDER BY e.seq DESC LIMIT ?", (q, after_seq, limit)).fetchall()
