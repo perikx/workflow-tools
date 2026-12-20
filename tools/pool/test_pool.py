@@ -112,6 +112,19 @@ class Pool(unittest.TestCase):
                            capture_output=True, check=True)
         self.assertIn("cpu", json.loads(p.stdout))
 
+    def test_dashboard_sampling_does_not_block_admission(self):
+        path = self.home / ".workflow-tools" / "worker.lock.db"
+        sample = dict(cpu=10, ram=16, disk=20)
+
+        def sample_during_admission():
+            with pool.lock(path):
+                return sample
+
+        with patch("pool.resources.probe", side_effect=sample_during_admission):
+            self.assertEqual(pool.worker(None), sample)
+        with pool.lock(path):
+            self.assertFalse(pool.rank(self.cfg)[0][2])
+
     def test_approved_config_and_local_only(self):
         digest = hashlib.sha256(self.config.read_bytes()).hexdigest()
         self.config.write_text(json.dumps(self.cfg | {"hosts": ["builder"]}))

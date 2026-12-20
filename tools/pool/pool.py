@@ -74,19 +74,21 @@ def prepare(folder, job):
 
 
 @contextlib.contextmanager
-def lock(path):
+def lock(path, timeout=0):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with contextlib.closing(sqlite3.connect(path, timeout=0)) as conn:
+    with contextlib.closing(sqlite3.connect(path, timeout=timeout)) as conn:
         conn.execute("BEGIN IMMEDIATE")
         yield
 
 
 def worker(job):
+    path = Path.home() / ".workflow-tools" / "worker.lock.db"
     if job is None:
-        with lock(Path.home() / ".workflow-tools" / "worker.lock.db"):
-            return resources.probe()
+        load = resources.probe()
+        with lock(path, timeout=0.1):
+            return load
     policy = resources.limits(job["limits"])
-    with lock(Path.home() / ".workflow-tools" / "worker.lock.db"), tempfile.TemporaryDirectory() as folder:
+    with lock(path, timeout=0.1), tempfile.TemporaryDirectory() as folder:
         if not resources.eligible(resources.probe(), policy):
             raise RuntimeError("Worker is busy")
         candidate = prepare(folder, job)
@@ -127,7 +129,7 @@ def rank(config):
         try:
             load = request(host)
             return host, load, resources.eligible(load, policy)
-        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        except (OSError, RuntimeError, subprocess.SubprocessError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
             return host, {"error": str(error)}, False
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         rows = list(executor.map(probe, config.get("hosts", ["local"])))
