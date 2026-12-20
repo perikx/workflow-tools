@@ -51,7 +51,7 @@ function upstream(s, skills = { up: "." }) {
   const manifest = (url = pathToFileURL(dir).href) =>
     s.write(path.join(s.repo, "third-party.json"), JSON.stringify({ repos: [{ id: "up", url, commit, skills }] }));
   manifest();
-  return { dir, commit, manifest, checkout: path.join(s.home, ".workflow-tools", "external", `up-${commit.slice(0, 12)}`) };
+  return { dir, commit, manifest, checkout: path.join(s.home, ".workflow-tools", "external", `up-${commit.slice(0, 12)}-e3b0c442`) };
 }
 
 const settingsOf = (s) => {
@@ -331,7 +331,12 @@ test("third-party skills are fetched at the pinned commit, linked and removed ag
   assert.ok(fs.existsSync(path.join(s.home, ".claude", "skills", "ext", "SKILL.md")));
   assert.ok(fs.existsSync(path.join(s.home, ".claude", "skills", "dot", "SKILL.md")));
   assert.equal(s.go("--check").code, 0);
-  const checkout = path.join(s.home, ".workflow-tools", "external", `up-${commit.slice(0, 12)}`);
+  const ext = path.join(s.home, ".workflow-tools", "external");
+  const names = fs.readdirSync(ext).filter((n) => !n.startsWith("."));
+  assert.equal(names.length, 1);
+  assert.match(names[0], new RegExp(`^up-${commit.slice(0, 12)}-[0-9a-f]{8}$`));
+  assert.notEqual(names[0], `up-${commit.slice(0, 12)}-e3b0c442`);
+  const checkout = path.join(ext, names[0]);
   assert.equal(fs.existsSync(path.join(checkout, "packages")), false);
   fs.rmSync(path.join(checkout, "skills", "ext", "SKILL.md"));
   const broken = s.go("--check");
@@ -604,7 +609,7 @@ function secondCommit(s, up) {
   git("commit", "-qam", "two");
   const commit = git("rev-parse", "HEAD");
   s.write(path.join(s.repo, "third-party.json"), JSON.stringify({ repos: [{ id: "up", url: pathToFileURL(up.dir).href, commit, skills: { up: "." } }] }));
-  return path.join(stateDir(s), "external", `up-${commit.slice(0, 12)}`);
+  return path.join(stateDir(s), "external", `up-${commit.slice(0, 12)}-e3b0c442`);
 }
 
 test("a git repository made inside a checkout keeps the checkout", (t) => {
@@ -628,7 +633,7 @@ test("an id that names an object property is a plain folder", (t) => {
   const up = upstream(s);
   const commit = up.commit;
   s.write(path.join(s.repo, "third-party.json"), JSON.stringify({ repos: [{ id: "constructor", url: pathToFileURL(up.dir).href, commit, skills: { up: "." } }] }));
-  const mine = path.join(stateDir(s), "external", `constructor-${commit.slice(0, 12)}`, "mine.txt");
+  const mine = path.join(stateDir(s), "external", `constructor-${commit.slice(0, 12)}-e3b0c442`, "mine.txt");
   s.write(mine, "mine");
   const r = s.go("--apply", "--uninstall");
   assert.equal(r.code, 0, r.text);
@@ -668,7 +673,7 @@ test("a pending block write that did not happen gives no ownership", (t) => {
   assert.equal(s.read(file), mine);
 });
 
-test("a pending link is ours only when it points where we meant", (t) => {
+test("a link left by a stopped run is never claimed", (t) => {
   const s = sandbox(t);
   const ours = path.join(s.home, ".claude", "skills", "demo");
   const theirs = path.join(s.home, ".codex", "skills", "demo");
@@ -685,7 +690,8 @@ test("a pending link is ours only when it points where we meant", (t) => {
   );
   const r = s.go("--apply", "--uninstall");
   assert.equal(r.code, 0, r.text);
-  assert.equal(fs.existsSync(ours), false);
+  assert.match(r.text, /no record that it made this link/);
+  assert.equal(fs.realpathSync(ours), fs.realpathSync(src));
   assert.equal(fs.realpathSync(theirs), fs.realpathSync(elsewhere));
 });
 
@@ -870,7 +876,8 @@ test("a pin update for one CLI leaves the other CLI as it was", (t) => {
   assert.equal(s.go("--check").code, 1);
   assert.equal(s.go("--apply").code, 0);
   assert.equal(s.go("--check").code, 0);
-  assert.deepEqual(fs.readdirSync(path.join(stateDir(s), "external")), [path.basename(next)]);
+  assert.deepEqual(fs.readdirSync(path.join(stateDir(s), "external")).filter((n) => !n.startsWith(".")), [path.basename(next)]);
+  assert.deepEqual(fs.readdirSync(path.join(stateDir(s), "external", ".manifests")), [`${path.basename(next)}.json`]);
 });
 
 test("settings numbers that cannot be kept exactly stop the run", (t) => {
@@ -924,4 +931,258 @@ test("a failed lock write leaves nothing behind", (t) => {
   }
   assert.deepEqual(fs.readdirSync(stateDir(s)), []);
   assert.equal(s.go("--apply").code, 0);
+});
+
+const SRC_KEEP = "a file the user wants to keep";
+
+test("the checkout list lives outside the checkout", (t) => {
+  const s = sandbox(t);
+  s.write(path.join(s.root, "upstream", ".workflow-tools.json"), "upstream text");
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  assert.equal(s.read(path.join(up.checkout, ".workflow-tools.json")), "upstream text");
+  assert.ok(fs.existsSync(path.join(stateDir(s), "external", ".manifests", `${path.basename(up.checkout)}.json`)));
+  assert.equal(s.go("--check").code, 0);
+  s.write(path.join(up.checkout, ".workflow-tools.json"), SRC_KEEP);
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 1, r.text);
+  assert.equal(s.read(path.join(up.checkout, ".workflow-tools.json")), SRC_KEEP);
+});
+
+test("an upstream link named like the checkout list is not written through", { skip: process.platform === "win32" && "file links need extra rights on Windows" }, (t) => {
+  const s = sandbox(t);
+  const outside = path.join(s.root, "outside.txt");
+  s.write(outside, SRC_KEEP);
+  fs.mkdirSync(path.join(s.root, "upstream"), { recursive: true });
+  fs.symlinkSync(outside, path.join(s.root, "upstream", ".workflow-tools.json"));
+  upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  assert.equal(s.read(outside), SRC_KEEP);
+});
+
+test("a copy of a checkout under another name is kept", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  const ext = path.join(stateDir(s), "external");
+  const copies = ["my-backup", `${path.basename(up.checkout)}-copy`, `other-${up.commit.slice(0, 12)}-e3b0c442`];
+  for (const c of copies) fs.cpSync(up.checkout, path.join(ext, c), { recursive: true });
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 0, r.text);
+  for (const c of copies) assert.ok(fs.existsSync(path.join(ext, c, "SKILL.md")), c);
+  assert.equal(fs.existsSync(up.checkout), false);
+});
+
+test("a file named __proto__ in a checkout counts as a change", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  s.write(path.join(up.checkout, "__proto__"), SRC_KEEP);
+  assert.equal(s.go("--check").code, 1);
+  assert.equal(s.go("--apply", "--uninstall").code, 1);
+  assert.equal(s.read(path.join(up.checkout, "__proto__")), SRC_KEEP);
+});
+
+test("a link another program makes during the run is not claimed", (t) => {
+  const s = sandbox(t);
+  const link = path.join(s.home, ".codex", "skills", "demo");
+  const src = path.join(s.repo, "skills", "demo");
+  const r = s.call(
+    {
+      out: (l) => {
+        if (l.includes("done") && l.includes("CLAUDE.md") && !lstatOrNullT(link)) {
+          fs.mkdirSync(path.dirname(link), { recursive: true });
+          fs.symlinkSync(src, link, "junction");
+        }
+      },
+    },
+    "--apply",
+  );
+  assert.equal(r.code, 1, r.text);
+  const u = s.go("--apply", "--uninstall");
+  assert.equal(u.code, 0, u.text);
+  assert.equal(fs.realpathSync(link), fs.realpathSync(src));
+});
+
+function lstatOrNullT(p) {
+  try {
+    return fs.lstatSync(p);
+  } catch {
+    return null;
+  }
+}
+
+test("a stale lock is not removed while another run recovers it", (t) => {
+  const s = sandbox(t);
+  const lock = path.join(stateDir(s), "lock");
+  const stale = `999999999 ${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}`;
+  const live = `${process.pid} ${"1".repeat(8)}-1111-1111-1111-${"1".repeat(12)}`;
+  s.write(lock, stale);
+  s.write(`${lock}.recover`, live);
+  const r = s.go("--apply");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /lock\.recover/);
+  assert.equal(s.read(lock), stale);
+  assert.equal(s.read(`${lock}.recover`), live);
+  fs.rmSync(`${lock}.recover`);
+  assert.equal(s.go("--apply").code, 0);
+  assert.deepEqual(fs.readdirSync(stateDir(s)).filter((n) => n.startsWith("lock")), []);
+});
+
+test("a state file from another version stops the run", (t) => {
+  const s = sandbox(t);
+  const file = path.join(stateDir(s), "state.json");
+  const old = JSON.stringify({ version: 2, files: {}, links: {}, settings: {} });
+  s.write(file, old);
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /another workflow-tools version/);
+  assert.equal(s.read(file), old);
+});
+
+test("hooks from a stopped run that cannot be told apart need --force", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  s.write(file, "{}");
+  const before = hashOf(fs.readFileSync(file));
+  assert.equal(s.go("--apply", "--hooks").code, 0);
+  const stateFile = path.join(stateDir(s), "state.json");
+  const state = JSON.parse(s.read(stateFile));
+  const k = stateKey(file);
+  const record = state.settings[k];
+  delete state.settings[k];
+  state.pending = { [`settings:${k}`]: { kind: "settings", key: k, path: file, prev: null, record, before, after: hashOf(fs.readFileSync(file)) } };
+  s.write(stateFile, JSON.stringify(state));
+  const cfg = settingsOf(s);
+  cfg.theme = "dark";
+  s.write(file, JSON.stringify(cfg));
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /cannot tell which hooks/);
+  assert.ok(settingsOf(s).hooks);
+  const f = s.go("--apply", "--uninstall", "--force");
+  assert.equal(f.code, 0, f.text);
+  assert.deepEqual(settingsOf(s), { theme: "dark" });
+});
+
+test("unclear hooks that are gone already need nothing", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  const record = { path: file, cli: "claude", hooks: desiredHooks(path.join(s.repo, "tools", "claude-hooks")).map((h) => h), deny: [DENY[0]] };
+  s.write(file, JSON.stringify({ theme: "dark" }));
+  pending(s, [{ kind: "settings", key: stateKey(file), path: file, prev: null, record, before: "1".repeat(64), after: "2".repeat(64) }]);
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(settingsOf(s), { theme: "dark" });
+});
+
+test("a block recorded for one CLI is left alone for another", (t) => {
+  const s = sandbox(t);
+  assert.equal(s.go("--apply", "--cli", "codex").code, 0);
+  const file = path.join(s.home, ".codex", "AGENTS.md");
+  const text = s.read(file);
+  const r = s.call({ env: { CODEX_HOME: path.join(s.root, "codex2"), VIBE_HOME: path.join(s.home, ".codex") } }, "--apply", "--uninstall", "--cli", "vibe");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /managed by workflow-tools for codex/);
+  assert.equal(s.read(file), text);
+});
+
+test("two CLIs that share one skills folder stop the run", (t) => {
+  const s = sandbox(t);
+  const r = s.call({ env: { CODEX_HOME: path.join(s.home, ".claude") } }, "--apply");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /(claude and codex|codex and claude) both use .*skills/);
+});
+
+test("skill links in an earlier config home follow a moved repository", (t) => {
+  const s = sandbox(t);
+  const old = path.join(s.home, ".claude-old");
+  fs.mkdirSync(old);
+  assert.equal(s.call({ env: { CLAUDE_CONFIG_DIR: old } }, "--apply").code, 0);
+  const moved = `${s.repo}-moved`;
+  fs.renameSync(s.repo, moved);
+  const go = (...argv) => run({ argv, repo: moved, home: s.home, env: {}, hostname: "Box-1", out: () => {} });
+  assert.equal(go("--apply"), 0);
+  assert.equal(go("--check"), 0);
+  assert.equal(fs.realpathSync(path.join(old, "skills", "demo")), fs.realpathSync(path.join(moved, "skills", "demo")));
+});
+
+test("an edited checkout in an earlier config home is unlinked", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  const old = path.join(s.home, ".claude-old");
+  fs.mkdirSync(old);
+  assert.equal(s.call({ env: { CLAUDE_CONFIG_DIR: old } }, "--apply", "--external").code, 0);
+  s.write(path.join(up.checkout, "SKILL.md"), SRC_KEEP);
+  const r = s.go("--check");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /claude-old/);
+});
+
+test("decimal and huge settings numbers that would change stop the run", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  for (const text of ['{"a":9007199254740993.0}', '{"a":1e400}', '{"a":-1E400}', '{"a":0.30000000000000000001}']) {
+    s.write(file, text);
+    const r = s.go("--apply", "--hooks");
+    assert.equal(r.code, 2, `${text}: ${r.text}`);
+    assert.equal(s.read(file), text);
+  }
+  s.write(file, '{"a":[1.5,1e3,0.1,1.0,-0,100.25,1e-7,123456789012345680000]}');
+  const r = s.go("--apply", "--hooks");
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(settingsOf(s).a, [1.5, 1000, 0.1, 1, 0, 100.25, 1e-7, 123456789012345680000]);
+});
+
+test("a hook script that is a folder stops the run", (t) => {
+  const s = sandbox(t);
+  const guard = path.join(s.repo, "tools", "claude-hooks", "guard.mjs");
+  fs.rmSync(guard);
+  fs.mkdirSync(guard);
+  const r = s.go("--apply", "--hooks");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /guard\.mjs is missing or is not a file/);
+});
+
+test("blank lines and spaces the user typed around the block are kept", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".codex", "AGENTS.md");
+  s.write(file, "\n\n  \n");
+  assert.equal(s.go("--apply").code, 0);
+  const text = s.read(file);
+  assert.ok(text.endsWith(`${END}\n\n\n\n  \n`), JSON.stringify(text));
+  s.write(file, text.replace(`${END}\n\n`, `${END}\n\n\n`));
+  s.write(path.join(s.repo, "rules", "AGENTS.md"), "# Rules v2\n");
+  assert.equal(s.go("--apply").code, 0);
+  assert.ok(s.read(file).endsWith(`${END}\n\n\n\n\n  \n`), JSON.stringify(s.read(file)));
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.equal(s.read(file), "\n\n\n  \n");
+});
+
+test("text added right after the block keeps its place", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".codex", "AGENTS.md");
+  assert.equal(s.go("--apply").code, 0);
+  s.write(file, `${s.read(file)}mine\n`);
+  s.write(path.join(s.repo, "rules", "AGENTS.md"), "# Rules v2\n");
+  assert.equal(s.go("--apply").code, 0);
+  assert.ok(s.read(file).endsWith(`${END}\nmine\n`), JSON.stringify(s.read(file)));
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.equal(s.read(file), "mine\n");
+});
+
+test("another skill folder at the same pin gets its own checkout", (t) => {
+  const s = sandbox(t);
+  const dir = path.join(s.root, "upstream");
+  for (const d of ["first", "second"]) s.write(path.join(dir, d, "SKILL.md"), `---\nname: ${d}\n---\n`);
+  upstream(s, { up: "first" });
+  assert.equal(s.go("--apply", "--external").code, 0);
+  const third = JSON.parse(s.read(path.join(s.repo, "third-party.json")));
+  third.repos[0].skills = { up: "second" };
+  s.write(path.join(s.repo, "third-party.json"), JSON.stringify(third));
+  const r = s.go("--apply");
+  assert.equal(r.code, 0, r.text);
+  assert.match(s.read(path.join(s.home, ".claude", "skills", "up", "SKILL.md")), /name: second/);
+  assert.equal(fs.readdirSync(path.join(stateDir(s), "external")).filter((n) => !n.startsWith(".")).length, 1);
+  assert.equal(s.go("--check").code, 0);
 });
