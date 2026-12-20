@@ -1,0 +1,5 @@
+{
+  "homes": [
+    { "cli": "claude", "dir": "~/.claude-work" }
+  ]
+}

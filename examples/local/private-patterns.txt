@@ -1,0 +1,3 @@
+# One literal string per line. scripts/check-public.mjs fails when a tracked file contains one.
+my-company.internal
+my-real-name
