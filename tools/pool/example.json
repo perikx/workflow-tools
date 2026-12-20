@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/example/project.git",
+  "base": "main",
+  "hosts": ["local"],
+  "steps": [["node", "scripts/test.mjs"]],
+  "limits": {"job_gib": 4, "reserve_gib": 2, "disk_gib": 2, "max_cpu": 90, "seconds": 1800},
+  "allow_merge": false
+}
