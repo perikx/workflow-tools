@@ -45,7 +45,7 @@ test("failing verbose command keeps exit code, highlights errors and tail, and c
       "for (let i = 1; i <= 150; i++) console.log('ok step ' + i);",
       "console.error('AssertionError: expected 200 to equal 500');",
       "for (let i = 1; i <= 30; i++) console.log('trailing line ' + i);",
-      "process.exit(3);",
+      "process.exitCode = 3;",
     ].join(" ");
     const res = await runQuiet({
       tail: 10,
