@@ -2,11 +2,11 @@
 
 Keep the same rules and skills when you switch between Claude Code, Codex, Gemini CLI, Antigravity, OpenCode and Mistral Vibe.
 
-For example, write your team's test policy once. The installer copies it into each agent's instructions and keeps your [private rules](GUIDE.md#your-private-layer) separate.
+Keep [private rules](GUIDE.md#your-private-layer) outside the shared checkout.
 
 ## Quick start
 
-Requires Git and Node.js 22 or newer. No npm dependencies.
+The installer requires Git and Node.js 22 or newer.
 
 ```sh
 git clone https://github.com/perikx/workflow-tools.git
@@ -20,6 +20,9 @@ Keep the checkout. The skill links point into it.
 
 ## Tools you can use separately
 
+- [Agent Memory](tools/agent-memory/README.md) searches local Claude Code and Codex sessions.
+- [Build pool](tools/pool/README.md) runs CI on your computers and can merge tested branches overnight.
+- [Resource limits](tools/pool/RESOURCES.md) keep jobs within RAM, disk and time budgets.
 - [quiet-run](tools/quiet-run/README.md) gives the agent a short test summary and saves the full log.
 - [test-guard](tools/test-guard/README.md) flags test removals and skips without a written reason.
 - [phase-runner](tools/phase-runner/README.md) runs build, test and fix steps in fresh agent sessions.
