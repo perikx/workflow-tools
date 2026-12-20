@@ -1,0 +1,50 @@
+{
+  "repos": [
+    {
+      "id": "asd-ste100-skill",
+      "url": "https://github.com/danyuchn/asd-ste100-skill",
+      "commit": "c2e068569684c6504d759b037529a4d08ae70888",
+      "license": "MIT",
+      "skills": { "asd-ste100": "." }
+    },
+    {
+      "id": "caveman",
+      "url": "https://github.com/JuliusBrussee/caveman",
+      "commit": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+      "license": "Apache-2.0",
+      "skills": { "caveman": "skills/caveman" }
+    },
+    {
+      "id": "mattpocock-skills",
+      "url": "https://github.com/mattpocock/skills",
+      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
+      "license": "MIT",
+      "skills": {
+        "code-review": "skills/engineering/code-review",
+        "grill-me": "skills/productivity/grill-me",
+        "grilling": "skills/productivity/grilling"
+      }
+    },
+    {
+      "id": "react-doctor",
+      "url": "https://github.com/millionco/react-doctor",
+      "commit": "6477745de287cea9bae6aecf6d8847d280ba5ee3",
+      "license": "Modified MIT (see the LICENSE file of the repository)",
+      "skills": { "react-doctor": "skills/react-doctor" }
+    },
+    {
+      "id": "rea",
+      "url": "https://github.com/morluto/rea",
+      "commit": "98f8f53e9b9a20c7bcd8e9fc84c619982c37b3d0",
+      "license": "MIT",
+      "skills": { "reverse-engineer-anything": ".agents/skills/reverse-engineer-anything" }
+    },
+    {
+      "id": "taste-skill",
+      "url": "https://github.com/Leonxlnx/taste-skill",
+      "commit": "bada7b70eb0c0f0d59ebfeac5c3022d54646b0eb",
+      "license": "MIT",
+      "skills": { "taste-skill": "skills/taste-skill" }
+    }
+  ]
+}
