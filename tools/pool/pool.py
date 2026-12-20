@@ -137,7 +137,7 @@ def at_night():
     return 1 <= datetime.datetime.now().hour < 9
 
 
-def check(config, branch, pinned, publish, expected=None):
+def check(config, branch, pinned, publish, expected=None, selected=None):
     base, head = tips(config, branch)
     if head != pinned or (expected and expected != (base, head)):
         raise RuntimeError("Branch moved. Review and queue it again")
@@ -154,6 +154,8 @@ def check(config, branch, pinned, publish, expected=None):
         host = next((name for name, _, ok in rank(config) if ok), None)
         if host is None:
             raise RuntimeError("No eligible worker. Check pool status")
+        if selected:
+            selected(host)
         print(branch, host, candidate, flush=True)
         if request(host, job).get("passed") != candidate:
             raise RuntimeError("Missing check result for this merge commit")
@@ -177,23 +179,44 @@ def main():
     for name in ("queue", "run", "remove"):
         commands.add_parser(name).add_argument("branch")
     commands.add_parser("status")
+    commands.add_parser("dashboard").add_argument("--port", type=int, default=0)
     commands.add_parser("ci").add_argument("branch")
     commands.add_parser("night").add_argument("--merge", action="store_true")
     args = parser.parse_args()
     cfg = json.loads(args.config.read_text(encoding="utf-8-sig"))
     validate(cfg)
-    if args.action == "run":
-        check(cfg, args.branch, tips(cfg, args.branch)[1], False)
-        return
     key = hashlib.sha256(json.dumps([cfg["repo"], cfg["base"]]).encode()).hexdigest()
     root = Path.home() / ".workflow-tools" / "pool" / key
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with contextlib.closing(sqlite3.connect(root / "queue.db", isolation_level=None)) as db:
+    with contextlib.closing(sqlite3.connect(root / "queue.db", isolation_level=None, check_same_thread=args.action != "dashboard")) as db:
         db.execute("CREATE TABLE IF NOT EXISTS jobs (branch TEXT PRIMARY KEY, sha TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, branch TEXT, rev TEXT, host TEXT, state TEXT, started REAL, ended REAL)")
+        if args.action == "dashboard":
+            from dashboard import serve
+            serve(db, lambda: rank(cfg), args.port)
+            return
         if args.action == "status":
             print(json.dumps({"hosts": rank(cfg), "jobs": db.execute("SELECT * FROM jobs ORDER BY rowid").fetchall()}))
             return
+        def record(branch, sha, publish=False, expected=None):
+            run_id = db.execute("INSERT INTO runs(branch,rev,state,started) VALUES (?,?,'Running',?)",
+                                (branch, sha, time.time())).lastrowid
+            def selected(host):
+                db.execute("UPDATE runs SET host=? WHERE id=?", (host, run_id))
+            state = "Failed"
+            try:
+                done = check(cfg, branch, sha, publish, expected=expected, selected=selected)
+                state = "Merged" if done else "Passed"
+                return done
+            finally:
+                db.execute("UPDATE runs SET state=?, ended=? WHERE id=?", (state, time.time(), run_id))
+                db.execute("DELETE FROM runs WHERE id <= ?", (run_id - 100,))
+
         with lock(root / "run.db"):
+            db.execute("UPDATE runs SET state='Interrupted' WHERE state='Running'")
+            if args.action == "run":
+                record(args.branch, tips(cfg, args.branch)[1])
+                return
             if args.action == "ci":
                 db.execute("CREATE TABLE IF NOT EXISTS passed (branch TEXT PRIMARY KEY, digest TEXT)")
                 refs = tips(cfg, args.branch)
@@ -201,7 +224,7 @@ def main():
                 if db.execute("SELECT digest FROM passed WHERE branch=?", (args.branch,)).fetchone() == (digest,):
                     print("Already passed", *refs)
                     return
-                check(cfg, args.branch, refs[1], False, expected=refs)
+                record(args.branch, refs[1], expected=refs)
                 db.execute("INSERT OR REPLACE INTO passed VALUES (?, ?)", (args.branch, digest))
                 return
             if args.action == "queue":
@@ -217,7 +240,7 @@ def main():
             failed = False
             for branch, sha in db.execute("SELECT * FROM jobs ORDER BY rowid").fetchall():
                 try:
-                    if check(cfg, branch, sha, args.merge):
+                    if record(branch, sha, args.merge):
                         db.execute("DELETE FROM jobs WHERE branch=? AND sha=?", (branch, sha))
                 except (RuntimeError, ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as error:
                     failed = True
