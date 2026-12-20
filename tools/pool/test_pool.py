@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -110,6 +111,36 @@ class Pool(unittest.TestCase):
         p = subprocess.run([sys.executable, "-B", pool.__file__, "worker"], input=b"null",
                            capture_output=True, check=True)
         self.assertIn("cpu", json.loads(p.stdout))
+
+    def test_dashboard_sampling_does_not_block_admission(self):
+        path = self.home / ".workflow-tools" / "worker.lock.db"
+        sample = dict(cpu=10, ram=16, disk=20)
+
+        def sample_during_admission():
+            with pool.lock(path):
+                return sample
+
+        with patch("pool.resources.probe", side_effect=sample_during_admission):
+            self.assertEqual(pool.worker(None), sample)
+        with pool.lock(path):
+            self.assertFalse(pool.rank(self.cfg)[0][2])
+
+    def test_approved_config_and_local_only(self):
+        digest = hashlib.sha256(self.config.read_bytes()).hexdigest()
+        self.config.write_text(json.dumps(self.cfg | {"hosts": ["builder"]}))
+        with patch("pool.rank") as rank:
+            with self.assertRaisesRegex(ValueError, "changed"):
+                self.cli("--digest", digest, "dashboard")
+            with self.assertRaisesRegex(ValueError, "remote workers"):
+                self.cli("--local-only", "dashboard")
+            rank.assert_not_called()
+
+    def test_worker_requires_verified_host(self):
+        with patch("pool.subprocess.run", return_value=subprocess.CompletedProcess([], 0, b"{}")) as run:
+            pool.request("builder")
+            command = run.call_args.args[0]
+            self.assertIn("StrictHostKeyChecking=yes", command)
+            self.assertIn("ClearAllForwardings=yes", command)
 
     def test_selection(self):
         def probe(host):

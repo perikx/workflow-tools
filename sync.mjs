@@ -5,7 +5,7 @@ import {homedir} from "node:os";
 import {dirname, resolve} from "node:path";
 
 const root = dirname(fileURLToPath(import.meta.url));
-export function sync(dir, origin, toolsOnly = false) {
+export function sync(dir, origin, toolsOnly = false, agents = null) {
   const options = {cwd: dir, encoding: "utf8", timeout: 120000, env: {...process.env, GIT_TERMINAL_PROMPT:"0"}};
   const git = (...args) => execFileSync("git", args, options).trim();
   const verify = () => {
@@ -14,7 +14,8 @@ export function sync(dir, origin, toolsOnly = false) {
       throw Error("Switch to main and save local changes before syncing.");
   };
   const install = flag => {
-    const result = spawnSync(process.execPath, ["install.mjs", flag], {...options, stdio: "inherit", timeout: 900000});
+    const scope = agents ? ["--cli", agents.join(",")] : [];
+    const result = spawnSync(process.execPath, ["install.mjs", flag, ...scope], {...options, stdio: "inherit", timeout: 900000});
     if (result.status !== 0) throw Error("Check installer output. Resolve conflicts before syncing again.");
   };
   verify();

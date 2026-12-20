@@ -1,6 +1,41 @@
 # Set up a computer
 
-On Windows, download [setup.ps1](../setup.ps1) and run it in PowerShell. Use a standard account with WinGet. The examples assume the script is in the current folder. Run one command per computer.
+Run the [Windows command](../README.md#windows) once per computer. It runs the public PowerShell script, installs missing Git and Node.js with WinGet and downloads the checkout to `~/workspace/workflow-tools`. These steps happen before the wizard. Cancel before you apply to keep your settings unchanged. PowerShell reserves the word `workflow`, so use `workflow.cmd` there.
+
+## Choose a role
+
+| Role | Use |
+| --- | --- |
+| Standalone | Keep agents and builds local. |
+| Main computer | Coordinate builds and invite computers. |
+| Build worker | Prepare Python and check resources. Leave agents alone. |
+| Development laptop | Use local agents and accept an invitation. |
+
+Setup adds the command folder to your user PATH. It installs missing agent commands with npm or uv for Vibe. Gemini CLI and Antigravity share one rules folder. Deselecting an agent stops wizard updates for it and keeps its files. The installer keeps your existing private layer. Keep custom home variables persistent.
+
+## Pair computers
+
+Use an existing, trusted SSH account on the main computer. The other computer needs OpenSSH, a working login key and the verified host key in known_hosts. The SSH session must start in the account's home with Node on PATH and the default checkout. Only use computers you trust with shell access to this account.
+
+1. Select **Invite a computer** on the main computer or run `workflow.cmd invite`. Choose which agent names to share.
+2. Select **Pair with a main computer** on the worker or laptop or run `workflow.cmd pair`. Enter the SSH alias and paste the code within five minutes.
+3. Check both device lists with `workflow.cmd status`. A laptop can review and apply the shared list. Workers receive no agent list.
+
+One code permits one exchange. SSH authenticates the account and host. The devices record each other's name, role and random ID. The list records past pairings, not current availability. No keys, transcripts, rules, project files or build permissions transfer. Setup opens no ports. To share new selections, issue another code.
+
+## Options
+
+**Agent Memory** indexes local Claude and Codex logs in plaintext, including any secrets in them. Run `workflow.cmd memory "search text"` to refresh and search the index. Turning it off keeps the database in `~/.workflow-tools/workstation-memory.db`. Setup does not register a server with agents.
+
+**Automatic updates** run hourly on a clean main checkout. They apply rules only to selected agents. Use setup to turn them off.
+
+**Build Pool** can check workflow-tools locally. For your own project, choose a trusted [pool file](../tools/pool/README.md). List remote workers only after you verify SSH access from the main computer. Confirm them separately. The wizard uses `py` on remote Windows workers. Set `POOL_REMOTE_PYTHON` for another interpreter. Only use trusted code and commands without credentials. A change to this file requires another review in setup.
+
+Use `workflow.cmd run branch-name` for one check or `workflow.cmd status --watch` for the live dashboard. **Night merges** default to off. On the main computer, choose a pool file with `allow_merge` set to true and select the 01:05 task. It pushes tested commits from `workflow.cmd queue branch-name` directly to the base branch without checking PR reviews. Turn it off in setup before uninstalling.
+
+## Scripted setup
+
+For automation, download [setup.ps1](../setup.ps1) and use the original flags below. These skip the wizard and its launcher.
 
 | Role | Command |
 | --- | --- |
@@ -22,7 +57,7 @@ From the checkout run:
 py -3 tools/pool/pool.py --config "$HOME\pool.json" dashboard --watch
 ```
 
-Press Ctrl+C to leave the live view. Omit `--watch` for one report. Start with a [test run](../tools/pool/README.md) on a trusted branch. Configure overnight merges separately. Setup never enables pushes, opens SSH, copies credentials or starts [Agent Memory](../tools/agent-memory/README.md).
+Press Ctrl+C to leave the live view. Omit `--watch` for one report. Start with a [test run](../tools/pool/README.md) on a trusted branch. The scripted flags do not enable pushes, open SSH or start [Agent Memory](../tools/agent-memory/README.md).
 
 ## Updates
 

@@ -74,19 +74,21 @@ def prepare(folder, job):
 
 
 @contextlib.contextmanager
-def lock(path):
+def lock(path, timeout=0):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with contextlib.closing(sqlite3.connect(path, timeout=0)) as conn:
+    with contextlib.closing(sqlite3.connect(path, timeout=timeout)) as conn:
         conn.execute("BEGIN IMMEDIATE")
         yield
 
 
 def worker(job):
+    path = Path.home() / ".workflow-tools" / "worker.lock.db"
     if job is None:
-        with lock(Path.home() / ".workflow-tools" / "worker.lock.db"):
-            return resources.probe()
+        load = resources.probe()
+        with lock(path, timeout=0.1):
+            return load
     policy = resources.limits(job["limits"])
-    with lock(Path.home() / ".workflow-tools" / "worker.lock.db"), tempfile.TemporaryDirectory() as folder:
+    with lock(path, timeout=0.1), tempfile.TemporaryDirectory() as folder:
         if not resources.eligible(resources.probe(), policy):
             raise RuntimeError("Worker is busy")
         candidate = prepare(folder, job)
@@ -111,7 +113,8 @@ def request(host, job=None):
     script = os.environ.get("POOL_REMOTE_SCRIPT", "workspace/workflow-tools/tools/pool/pool.py")
     if not all(re.fullmatch(r"[a-zA-Z0-9_./][a-zA-Z0-9_./-]*", item) for item in (python, script)):
         raise ValueError("Use simple remote paths without spaces or shell characters")
-    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
+    cmd = ["ssh", "-a", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+           "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5", host,
            python, script, "worker"]
     timeout = 15 if job is None else 900 + len(job["steps"]) * (job["limits"]["seconds"] + 10)
     p = subprocess.run(cmd, input=json.dumps(job).encode(), capture_output=True, timeout=timeout)
@@ -126,7 +129,7 @@ def rank(config):
         try:
             load = request(host)
             return host, load, resources.eligible(load, policy)
-        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        except (OSError, RuntimeError, subprocess.SubprocessError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
             return host, {"error": str(error)}, False
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
         rows = list(executor.map(probe, config.get("hosts", ["local"])))
@@ -175,6 +178,8 @@ def main():
         return
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--digest")
+    parser.add_argument("--local-only", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("queue", "run", "remove"):
         commands.add_parser(name).add_argument("branch")
@@ -183,8 +188,13 @@ def main():
     commands.add_parser("ci").add_argument("branch")
     commands.add_parser("night").add_argument("--merge", action="store_true")
     args = parser.parse_args()
-    cfg = json.loads(args.config.read_text(encoding="utf-8-sig"))
+    content = args.config.read_bytes()
+    if args.digest and hashlib.sha256(content).hexdigest() != args.digest:
+        raise ValueError("Pool file changed. Review it in setup.")
+    cfg = json.loads(content.decode("utf-8-sig"))
     validate(cfg)
+    if args.local_only and cfg.get("hosts", ["local"]) != ["local"]:
+        raise ValueError("Review remote workers in setup first.")
     key = hashlib.sha256(json.dumps([cfg["repo"], cfg["base"]]).encode()).hexdigest()
     root = Path.home() / ".workflow-tools" / "pool" / key
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
