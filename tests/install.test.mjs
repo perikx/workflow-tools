@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { run, BEGIN, END } from "../lib/install.mjs";
 import { DENY, desiredHooks } from "../lib/claude-settings.mjs";
@@ -50,7 +51,7 @@ function upstream(s, skills = { up: "." }) {
   const manifest = (url = pathToFileURL(dir).href) =>
     s.write(path.join(s.repo, "third-party.json"), JSON.stringify({ repos: [{ id: "up", url, commit, skills }] }));
   manifest();
-  return { dir, commit, manifest, checkout: path.join(s.home, ".workflow-tools", "external", "up") };
+  return { dir, commit, manifest, checkout: path.join(s.home, ".workflow-tools", "external", `up-${commit.slice(0, 12)}`) };
 }
 
 const settingsOf = (s) => {
@@ -330,7 +331,7 @@ test("third-party skills are fetched at the pinned commit, linked and removed ag
   assert.ok(fs.existsSync(path.join(s.home, ".claude", "skills", "ext", "SKILL.md")));
   assert.ok(fs.existsSync(path.join(s.home, ".claude", "skills", "dot", "SKILL.md")));
   assert.equal(s.go("--check").code, 0);
-  const checkout = path.join(s.home, ".workflow-tools", "external", "up");
+  const checkout = path.join(s.home, ".workflow-tools", "external", `up-${commit.slice(0, 12)}`);
   assert.equal(fs.existsSync(path.join(checkout, "packages")), false);
   fs.rmSync(path.join(checkout, "skills", "ext", "SKILL.md"));
   const broken = s.go("--check");
@@ -395,7 +396,11 @@ test("edits and new files in a fetched checkout are kept", (t) => {
   assert.equal(edited.code, 1, edited.text);
   assert.match(edited.text, /has local changes/);
   assert.equal(s.read(path.join(up.checkout, "SKILL.md")), "mine");
-  execFileSync("git", ["-C", up.checkout, "checkout", "--", "SKILL.md"]);
+  s.write(path.join(up.checkout, "SKILL.md"), "---\nname: up\n---\n");
+  assert.equal(fs.existsSync(path.join(s.home, ".claude", "skills", "up")), false);
+  const restored = s.go("--apply");
+  assert.equal(restored.code, 0, restored.text);
+  assert.ok(fs.existsSync(path.join(s.home, ".claude", "skills", "up", "SKILL.md")));
   s.write(path.join(up.checkout, "notes.txt"), "mine");
   const off = s.go("--apply", "--no-external");
   assert.equal(off.code, 1, off.text);
@@ -570,4 +575,353 @@ test("settings keep their file mode", { skip: process.platform === "win32" && "n
   fs.chmodSync(file, 0o600);
   assert.equal(s.go("--apply", "--hooks").code, 0);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+const stateDir = (s) => path.join(s.home, ".workflow-tools");
+const stateKey = (p) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
+const hashOf = (buf) => createHash("sha256").update(buf).digest("hex");
+
+function crash(s, argv, ...needles) {
+  const lib = pathToFileURL(path.resolve("lib", "install.mjs")).href;
+  const a = JSON.stringify({ home: s.home, repo: s.repo, env: {}, hostname: "Box-1", argv });
+  const code = `import { run } from ${JSON.stringify(lib)};
+const n = ${JSON.stringify(needles)};
+run({ ...${a}, out: (l) => { if (l.includes("done") && n.every((x) => l.includes(x))) process.exit(77); } });`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" });
+  assert.equal(child.status, 77, child.stderr + child.stdout);
+}
+
+function pending(s, entries) {
+  const file = path.join(stateDir(s), "state.json");
+  const state = fs.existsSync(file) ? JSON.parse(s.read(file)) : { version: 3, options: {}, files: {}, links: {}, settings: {} };
+  state.pending = Object.fromEntries(entries.map((p) => [`${p.kind}:${p.key}`, p]));
+  s.write(file, JSON.stringify(state));
+}
+
+function secondCommit(s, up) {
+  s.write(path.join(up.dir, "SKILL.md"), "---\nname: up\nversion: 2\n---\n");
+  const git = (...args) => execFileSync("git", ["-C", up.dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" }).trim();
+  git("commit", "-qam", "two");
+  const commit = git("rev-parse", "HEAD");
+  s.write(path.join(s.repo, "third-party.json"), JSON.stringify({ repos: [{ id: "up", url: pathToFileURL(up.dir).href, commit, skills: { up: "." } }] }));
+  return path.join(stateDir(s), "external", `up-${commit.slice(0, 12)}`);
+}
+
+test("a git repository made inside a checkout keeps the checkout", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  const git = (...args) => execFileSync("git", ["-C", up.checkout, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { encoding: "utf8" });
+  git("init", "-q");
+  s.write(path.join(up.checkout, "work.txt"), "mine");
+  git("add", ".");
+  git("commit", "-qm", "mine");
+  const r = s.go("--apply", "--no-external");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /has local changes/);
+  assert.equal(s.read(path.join(up.checkout, "work.txt")), "mine");
+  assert.ok(fs.existsSync(path.join(up.checkout, ".git")));
+});
+
+test("an id that names an object property is a plain folder", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  const commit = up.commit;
+  s.write(path.join(s.repo, "third-party.json"), JSON.stringify({ repos: [{ id: "constructor", url: pathToFileURL(up.dir).href, commit, skills: { up: "." } }] }));
+  const mine = path.join(stateDir(s), "external", `constructor-${commit.slice(0, 12)}`, "mine.txt");
+  s.write(mine, "mine");
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 0, r.text);
+  assert.equal(s.read(mine), "mine");
+});
+
+test("a checkout folder made during the run is kept", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  const skill = path.join(up.checkout, "SKILL.md");
+  const r = s.call({ out: (l) => l.includes("done") && l.includes("CLAUDE.md") && !fs.existsSync(skill) && s.write(skill, "my skill") }, "--apply", "--external");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /created while workflow-tools ran/);
+  assert.equal(s.read(skill), "my skill");
+  assert.equal(fs.readdirSync(path.join(stateDir(s), "external")).filter((n) => n.startsWith(".partial-")).length, 0);
+});
+
+test("a deny rule the user adds while a settings write fails stays the user's", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  s.write(file, "{}");
+  const r = s.call({ out: (l) => l.includes("done") && l.includes("CLAUDE.md") && s.write(file, JSON.stringify({ permissions: { deny: [DENY[0]] } })) }, "--apply", "--hooks");
+  assert.equal(r.code, 1, r.text);
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.deepEqual(settingsOf(s).permissions.deny, [DENY[0]]);
+});
+
+test("a pending block write that did not happen gives no ownership", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "CLAUDE.md");
+  const mine = `${BEGIN}\nprivate\n${END}\n`;
+  s.write(file, mine);
+  pending(s, [{ kind: "file", key: stateKey(file), path: file, prev: null, record: { path: file, cli: "claude", hash: "0".repeat(64), created: false } }]);
+  const r = s.go("--apply", "--uninstall", "--cli", "claude");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /edited by hand/);
+  assert.equal(s.read(file), mine);
+});
+
+test("a pending link is ours only when it points where we meant", (t) => {
+  const s = sandbox(t);
+  const ours = path.join(s.home, ".claude", "skills", "demo");
+  const theirs = path.join(s.home, ".codex", "skills", "demo");
+  const elsewhere = path.join(s.root, "elsewhere");
+  s.write(path.join(elsewhere, "SKILL.md"), "mine");
+  const src = path.join(s.repo, "skills", "demo");
+  fs.mkdirSync(path.dirname(ours), { recursive: true });
+  fs.mkdirSync(path.dirname(theirs), { recursive: true });
+  fs.symlinkSync(src, ours, "junction");
+  fs.symlinkSync(elsewhere, theirs, "junction");
+  pending(
+    s,
+    [[ours, "claude"], [theirs, "codex"]].map(([p, cli]) => ({ kind: "link", key: stateKey(p), path: p, prev: null, record: { path: p, cli, target: src } })),
+  );
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 0, r.text);
+  assert.equal(fs.existsSync(ours), false);
+  assert.equal(fs.realpathSync(theirs), fs.realpathSync(elsewhere));
+});
+
+test("a pending settings write that did not happen gives no ownership", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  const text = JSON.stringify({ permissions: { deny: [DENY[0]] } });
+  s.write(file, text);
+  pending(s, [{ kind: "settings", key: stateKey(file), path: file, prev: null, record: { path: file, cli: "claude", hooks: [], deny: [DENY[0]] }, before: hashOf(Buffer.from(text)), after: "1".repeat(64) }]);
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.deepEqual(settingsOf(s).permissions.deny, [DENY[0]]);
+});
+
+test("a BOM and mixed line ends come back byte for byte", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".codex", "AGENTS.md");
+  const mine = Buffer.from("\ufefffirst\r\nsecond\n");
+  fs.writeFileSync(file, mine);
+  assert.equal(s.go("--apply").code, 0);
+  assert.ok(fs.readFileSync(file).subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])));
+  assert.equal(s.go("--check").code, 0);
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.equal(fs.readFileSync(file).toString("hex"), mine.toString("hex"));
+});
+
+test("UTF-16 without a BOM is reported and kept", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".codex", "AGENTS.md");
+  const mine = Buffer.from("my notes\n", "utf16le");
+  fs.writeFileSync(file, mine);
+  const r = s.go("--apply");
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.text, /NUL bytes/);
+  assert.ok(fs.readFileSync(file).equals(mine));
+});
+
+test("a missing hook script stops the run", (t) => {
+  const s = sandbox(t);
+  assert.equal(s.go("--apply", "--hooks").code, 0);
+  fs.rmSync(path.join(s.repo, "tools", "claude-hooks", "guard.mjs"));
+  const r = s.go("--check");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /guard\.mjs is missing/);
+});
+
+test("hooks in an earlier config home follow a moved repository", (t) => {
+  const s = sandbox(t);
+  const old = path.join(s.home, ".claude-old");
+  fs.mkdirSync(old);
+  assert.equal(s.call({ env: { CLAUDE_CONFIG_DIR: old } }, "--apply", "--hooks").code, 0);
+  const moved = `${s.repo}-moved`;
+  fs.renameSync(s.repo, moved);
+  const go = (...argv) => run({ argv, repo: moved, home: s.home, env: {}, hostname: "Box-1", out: () => {} });
+  assert.equal(go("--apply"), 0);
+  assert.equal(go("--check"), 0);
+  const args = JSON.parse(s.read(path.join(old, "settings.json"))).hooks.PreToolUse.flatMap((g) => g.hooks.flatMap((h) => h.args));
+  assert.ok(args.length > 0);
+  for (const a of args) assert.ok(fs.existsSync(a), a);
+});
+
+test("two CLIs that share one instruction file stop the run", (t) => {
+  const s = sandbox(t);
+  const r = s.call({ env: { VIBE_HOME: path.join(s.home, ".codex") } }, "--apply", "--uninstall", "--cli", "vibe");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /(codex and vibe|vibe and codex) both use/);
+});
+
+test("uninstall keeps a hook and a deny rule the user copied", (t) => {
+  const s = sandbox(t);
+  assert.equal(s.go("--apply", "--hooks").code, 0);
+  const cfg = settingsOf(s);
+  cfg.hooks.Stop.push(structuredClone(cfg.hooks.Stop[0]));
+  cfg.permissions.deny.push(DENY[0]);
+  s.write(path.join(s.home, ".claude", "settings.json"), JSON.stringify(cfg));
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  const after = settingsOf(s);
+  assert.equal(after.hooks.Stop.length, 1);
+  assert.deepEqual(after.permissions.deny, [DENY[0]]);
+});
+
+test("a crash after a fetch leaves a checkout that edits still protect", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  crash(s, ["--apply", "--external"], "fetch ");
+  assert.equal(s.go("--check").code, 1);
+  s.write(path.join(up.checkout, "SKILL.md"), "unsaved notes");
+  assert.equal(s.go("--apply").code, 1);
+  assert.equal(s.go("--apply", "--uninstall").code, 1);
+  assert.equal(s.read(path.join(up.checkout, "SKILL.md")), "unsaved notes");
+});
+
+test("a crash after a pin update keeps the new checkout safe", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  const next = secondCommit(s, up);
+  crash(s, ["--apply"], "fetch ");
+  assert.equal(s.go("--check").code, 1);
+  s.write(path.join(next, "SKILL.md"), "mine");
+  assert.equal(s.go("--apply", "--uninstall").code, 1);
+  assert.equal(s.read(path.join(next, "SKILL.md")), "mine");
+});
+
+test("a copy the user puts where a deleted checkout was is kept", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  crash(s, ["--apply", "--uninstall"], "third-party checkout");
+  assert.equal(fs.existsSync(up.checkout), false);
+  fs.cpSync(up.dir, up.checkout, { recursive: true });
+  const r = s.go("--apply", "--uninstall");
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /was not made by workflow-tools/);
+  assert.ok(fs.existsSync(path.join(up.checkout, "SKILL.md")));
+});
+
+test("a failed fetch leaves no folder behind", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  up.manifest(pathToFileURL(up.dir).href + "-absent");
+  assert.equal(s.go("--apply", "--external").code, 1);
+  assert.deepEqual(fs.readdirSync(path.join(stateDir(s), "external")), []);
+});
+
+test("a folder left by a stopped fetch is reported, not counted", (t) => {
+  const s = sandbox(t);
+  assert.equal(s.go("--apply").code, 0);
+  const partial = path.join(stateDir(s), "external", ".partial-up-x1");
+  s.write(path.join(partial, "SKILL.md"), "half");
+  const r = s.go("--check");
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /note .*stopped/);
+  assert.ok(fs.existsSync(partial));
+});
+
+test("scoped uninstalls keep the private layer and options", (t) => {
+  const s = sandbox(t);
+  const local = path.join(s.root, "private");
+  s.write(path.join(local, "rules.md"), "my rules\n");
+  assert.equal(s.go("--apply", "--local", local, "--hooks").code, 0);
+  assert.equal(s.go("--apply", "--uninstall", "--cli", "codex").code, 0);
+  assert.equal(s.go("--apply", "--uninstall", "--cli", "claude").code, 0);
+  assert.equal(s.go("--apply").code, 0);
+  assert.match(s.read(path.join(s.home, ".claude", "CLAUDE.md")), /my rules/);
+  assert.ok(settingsOf(s).hooks);
+});
+
+test("empty base rules stop the run", (t) => {
+  const s = sandbox(t);
+  assert.equal(s.go("--apply").code, 0);
+  s.write(path.join(s.repo, "rules", "AGENTS.md"), "\n");
+  const r = s.go("--apply");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /missing or empty/);
+  assert.match(s.read(path.join(s.home, ".claude", "CLAUDE.md")), /# Rules/);
+});
+
+test("a file the user made after ours was removed is not deleted", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "CLAUDE.md");
+  assert.equal(s.go("--apply").code, 0);
+  fs.rmSync(file);
+  s.write(file, "");
+  assert.equal(s.go("--apply").code, 0);
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.equal(s.read(file), "");
+  const r = s.call({ out: (l) => l.includes("CLIs found") && s.write(path.join(s.home, ".codex", "AGENTS.md"), "") }, "--apply");
+  assert.equal(r.code, 1, r.text);
+  assert.equal(s.go("--apply").code, 0);
+  assert.equal(s.go("--apply", "--uninstall").code, 0);
+  assert.ok(fs.existsSync(path.join(s.home, ".codex", "AGENTS.md")));
+});
+
+test("a pin update for one CLI leaves the other CLI as it was", (t) => {
+  const s = sandbox(t);
+  const up = upstream(s);
+  assert.equal(s.go("--apply", "--external").code, 0);
+  const next = secondCommit(s, up);
+  assert.equal(s.go("--apply", "--cli", "codex").code, 0);
+  assert.match(s.read(path.join(s.home, ".codex", "skills", "up", "SKILL.md")), /version: 2/);
+  assert.doesNotMatch(s.read(path.join(s.home, ".claude", "skills", "up", "SKILL.md")), /version/);
+  assert.equal(s.go("--check").code, 1);
+  assert.equal(s.go("--apply").code, 0);
+  assert.equal(s.go("--check").code, 0);
+  assert.deepEqual(fs.readdirSync(path.join(stateDir(s), "external")), [path.basename(next)]);
+});
+
+test("settings numbers that cannot be kept exactly stop the run", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  s.write(file, '{"accountId":9007199254740993}');
+  const r = s.go("--apply", "--hooks");
+  assert.equal(r.code, 2, r.text);
+  assert.match(r.text, /9007199254740993/);
+  assert.equal(s.read(file), '{"accountId":9007199254740993}');
+  s.write(file, '{"accountId":"9007199254740993","limit":9007199254740992,"note":"a \\"9007199254740993\\" b"}');
+  assert.equal(s.go("--apply", "--hooks").code, 0);
+  assert.equal(settingsOf(s).accountId, "9007199254740993");
+});
+
+test("settings that are JSON null stop the run", (t) => {
+  const s = sandbox(t);
+  const file = path.join(s.home, ".claude", "settings.json");
+  s.write(file, "null");
+  assert.equal(s.go("--apply", "--hooks").code, 2);
+  assert.equal(s.read(file), "null");
+});
+
+test("a lock file that workflow-tools did not write is never removed", (t) => {
+  const s = sandbox(t);
+  const lock = path.join(stateDir(s), "lock");
+  for (const text of ["not a lock", String(process.pid)]) {
+    s.write(lock, text);
+    const r = s.go("--apply");
+    assert.equal(r.code, 2, r.text);
+    assert.match(r.text, /delete .*lock/);
+    assert.equal(s.read(lock), text);
+  }
+  fs.rmSync(lock);
+  s.write(lock, `999999999 ${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}`);
+  assert.equal(s.go("--apply").code, 0);
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test("a failed lock write leaves nothing behind", (t) => {
+  const s = sandbox(t);
+  const original = fs.writeFileSync;
+  fs.writeFileSync = (p, ...rest) => {
+    if (String(p).includes(`${path.sep}lock.`)) throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    return original(p, ...rest);
+  };
+  try {
+    assert.throws(() => s.go("--apply"), /disk full/);
+  } finally {
+    fs.writeFileSync = original;
+  }
+  assert.deepEqual(fs.readdirSync(stateDir(s)), []);
+  assert.equal(s.go("--apply").code, 0);
 });
