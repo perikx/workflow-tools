@@ -2,14 +2,6 @@
 
 Run the [Windows command](../README.md#windows) once per computer. It runs the public PowerShell script, installs missing Git and Node.js with WinGet and downloads the checkout to `~/workspace/workflow-tools`. These steps happen before the wizard. Cancel before you apply to keep your settings unchanged. PowerShell reserves the word `workflow`, so use `workflow.cmd` there.
 
-## Preview
-
-Until the wizard reaches main, use this command on a clean Windows profile with WinGet. The preview branch does not support hourly updates.
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/perikx/workflow-tools/feat/interactive-setup/setup.ps1))) -Interactive -Branch feat/interactive-setup
-```
-
 ## Choose a role
 
 | Role | Use |

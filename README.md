@@ -4,7 +4,7 @@ Install shared rules and skills for Codex, Claude Code, Gemini CLI, Antigravity,
 
 ## Windows
 
-Run this in PowerShell with WinGet. For the unmerged branch, use the [preview command](docs/setup.md#preview) instead.
+Run this in PowerShell with WinGet.
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/perikx/workflow-tools/main/setup.ps1))) -Interactive
