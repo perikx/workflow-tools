@@ -111,7 +111,8 @@ def request(host, job=None):
     script = os.environ.get("POOL_REMOTE_SCRIPT", "workspace/workflow-tools/tools/pool/pool.py")
     if not all(re.fullmatch(r"[a-zA-Z0-9_./][a-zA-Z0-9_./-]*", item) for item in (python, script)):
         raise ValueError("Use simple remote paths without spaces or shell characters")
-    cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
+    cmd = ["ssh", "-a", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+           "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5", host,
            python, script, "worker"]
     timeout = 15 if job is None else 900 + len(job["steps"]) * (job["limits"]["seconds"] + 10)
     p = subprocess.run(cmd, input=json.dumps(job).encode(), capture_output=True, timeout=timeout)
@@ -175,6 +176,8 @@ def main():
         return
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--digest")
+    parser.add_argument("--local-only", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
     for name in ("queue", "run", "remove"):
         commands.add_parser(name).add_argument("branch")
@@ -183,8 +186,13 @@ def main():
     commands.add_parser("ci").add_argument("branch")
     commands.add_parser("night").add_argument("--merge", action="store_true")
     args = parser.parse_args()
-    cfg = json.loads(args.config.read_text(encoding="utf-8-sig"))
+    content = args.config.read_bytes()
+    if args.digest and hashlib.sha256(content).hexdigest() != args.digest:
+        raise ValueError("Pool file changed. Review it in setup.")
+    cfg = json.loads(content.decode("utf-8-sig"))
     validate(cfg)
+    if args.local_only and cfg.get("hosts", ["local"]) != ["local"]:
+        raise ValueError("Review remote workers in setup first.")
     key = hashlib.sha256(json.dumps([cfg["repo"], cfg["base"]]).encode()).hexdigest()
     root = Path.home() / ".workflow-tools" / "pool" / key
     root.mkdir(mode=0o700, parents=True, exist_ok=True)

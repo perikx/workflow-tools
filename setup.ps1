@@ -1,6 +1,8 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
+    [switch]$Interactive,
+    [ValidateSet('main','feat/interactive-setup')][string]$Branch = 'main',
     [ValidateSet('Developer','Worker','Coordinator')][string]$Role = 'Developer',
     [ValidateSet('Existing','Codex','Claude','Both')][string]$Agent = 'Existing',
     [string]$Destination = (Join-Path $HOME 'workspace\workflow-tools'),
@@ -13,6 +15,11 @@ param(
     [switch]$Preview
 )
 $ErrorActionPreference = 'Stop'
+if (!$PSBoundParameters.Count) { $Interactive = $true }
+if ($Interactive -and ($PSBoundParameters.Keys | Where-Object { $_ -notin 'Interactive','Branch','Destination' })) {
+    throw 'Use the wizard or the scripted options separately.'
+}
+if (!$Interactive -and $Branch -ne 'main') { throw 'Use -Interactive for the preview branch.' }
 $repo = 'https://github.com/perikx/workflow-tools.git'
 $Destination = [IO.Path]::GetFullPath($Destination)
 $task = 'WorkflowToolsSync-' + [Environment]::UserName
@@ -45,15 +52,32 @@ Install-Requirement git.exe Git.Git
 Install-Requirement node.exe OpenJS.NodeJS.LTS
 if ([int](& node.exe -p 'parseInt(process.versions.node)') -lt 22) { throw 'Upgrade Node.js to 22 or later.' }
 if (!(Test-Path -LiteralPath $Destination)) {
-    Invoke-Checked git.exe @('clone','--branch','main',$repo,$Destination)
+    Invoke-Checked git.exe @('clone','--quiet','--branch',$Branch,$repo,$Destination)
 }
 if (!(Test-Path -LiteralPath "$Destination\.git" -PathType Container) -or
     (git.exe -C $Destination remote get-url origin) -ne $repo -or
-    (git.exe -C $Destination branch --show-current) -ne 'main' -or
-    (git.exe -C $Destination status --porcelain)) { throw 'Use a clean workflow-tools checkout on main.' }
-Invoke-Checked git.exe @('-C',$Destination,'fetch','origin','refs/heads/main')
+    (git.exe -C $Destination branch --show-current) -ne $Branch -or
+    (git.exe -C $Destination status --porcelain)) { throw "Use a clean workflow-tools checkout on $Branch." }
+Invoke-Checked git.exe @('-C',$Destination,'fetch','--quiet','origin',"refs/heads/$Branch")
 Invoke-Checked git.exe @('-C',$Destination,'merge-base','--is-ancestor','HEAD','FETCH_HEAD')
-Invoke-Checked git.exe @('-C',$Destination,'merge','--ff-only','FETCH_HEAD')
+Invoke-Checked git.exe @('-C',$Destination,'merge','--quiet','--ff-only','FETCH_HEAD')
+if ($Interactive) {
+    $bin = Join-Path $Destination 'bin'
+    if ($bin.Contains(';')) { throw 'Choose a destination without a semicolon.' }
+    $existing = Get-Command workflow -ErrorAction SilentlyContinue
+    if ($existing -and $existing.Source -ne (Join-Path $bin 'workflow.cmd')) { throw 'Another workflow command is on PATH.' }
+    & node.exe "$Destination\workflow.mjs" setup
+    if ($LASTEXITCODE -eq 130) { return }
+    if ($LASTEXITCODE -notin 0,4) { throw 'Setup stopped. Check the message above.' }
+    $userPath = [string][Environment]::GetEnvironmentVariable('Path','User')
+    if ($bin -notin ($userPath -split ';')) {
+        [Environment]::SetEnvironmentVariable('Path',($userPath.TrimEnd(';') + ';' + $bin).TrimStart(';'),'User')
+    }
+    if ($bin -notin ($env:Path -split ';')) { $env:Path += ";$bin" }
+    if ($LASTEXITCODE -eq 4) { throw 'Setup saved. The optional connection step did not finish.' }
+    Write-Output 'Run workflow.cmd for an overview.'
+    return
+}
 if ($Role -ne 'Developer') {
     if (!(Get-Command py.exe -ErrorAction SilentlyContinue)) { Install-Requirement py.exe Python.Python.3.12 }
     Invoke-Checked py.exe @('-3','-c','import sys; sys.exit(sys.version_info < (3,11))')

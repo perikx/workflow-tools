@@ -34,6 +34,10 @@ test("sync follows main, keeps local work and verifies the install", t => {
   assert.equal(readFileSync(join(dir,"calls"),"utf8"),"--apply --check ");
   sync(pc,origin,true);
   assert.equal(readFileSync(join(dir,"calls"),"utf8"),"--apply --check ");
+  writeFileSync(script,"import fs from 'node:fs';fs.appendFileSync(process.env.WORKFLOW_TOOLS_HOME+'/scope',process.argv.slice(2).join(' ')+'\\n');");
+  git(origin,"commit","-qam","scoped");
+  sync(pc,origin,false,["codex","gemini"]);
+  assert.equal(readFileSync(join(dir,"scope"),"utf8"),"--apply --cli codex,gemini\n--check --cli codex,gemini\n");
   git(pc,"switch","-qc","feature");
   assert.throws(()=>sync(pc,origin),/Switch to main/);
   git(pc,"switch","-q","main");

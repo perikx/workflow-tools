@@ -1,34 +1,23 @@
 # workflow-tools
 
-Keep the same rules and skills when you switch between Claude Code, Codex, Gemini CLI, Antigravity, OpenCode and Mistral Vibe.
+Install shared rules and skills for Codex, Claude Code, Gemini CLI, Antigravity, OpenCode and Mistral Vibe.
 
-Keep [private rules](GUIDE.md#your-private-layer) outside the shared checkout.
+## Windows
 
-[Windows setup](docs/setup.md) | [Builds in the terminal](tools/pool/README.md#terminal)
+Run this in PowerShell with WinGet. For the unmerged branch, use the [preview command](docs/setup.md#preview) instead.
 
-## Quick start
-
-The installer requires Git and Node.js 22 or newer.
-
-```sh
-git clone https://github.com/perikx/workflow-tools.git
-cd workflow-tools
-node install.mjs          # Preview changes
-node install.mjs --apply  # Install rules and five skills
-node install.mjs --check  # Check for drift
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/perikx/workflow-tools/main/setup.ps1))) -Interactive
 ```
 
-Keep the checkout. The skill links point into it.
+For one computer, choose **Standalone**. Use the arrow keys to move, Space to select and Enter to continue. Review the settings before you apply them. Esc cancels.
 
-## Tools you can use separately
+| Command Prompt | PowerShell | Use |
+| --- | --- | --- |
+| `workflow` | `workflow.cmd` | Show settings |
+| `workflow setup` | `workflow.cmd setup` | Change settings |
+| `workflow status` | `workflow.cmd status` | See computers and jobs |
 
-- [Agent Memory](tools/agent-memory/README.md) searches local Claude Code and Codex sessions.
-- [Build pool](tools/pool/README.md) runs CI on your computers and can merge tested branches overnight.
-- [Resource limits](tools/pool/RESOURCES.md) keep jobs within RAM, disk and time budgets.
-- [quiet-run](tools/quiet-run/README.md) gives the agent a short test summary and saves the full log.
-- [test-guard](tools/test-guard/README.md) flags test removals and skips without a written reason.
-- [phase-runner](tools/phase-runner/README.md) runs build, test and fix steps in fresh agent sessions.
+Keep the checkout. The command and skill links use it. Sign in to your agents separately.
 
-Optional flags for `--apply` add [Claude Code hooks](tools/claude-hooks/README.md) (`--hooks`) or [eight third-party skills](GUIDE.md#third-party-skills) (`--external`).
-
-[Full guide](GUIDE.md) | [Update or uninstall](GUIDE.md#install) | [Licenses](GUIDE.md#license)
+[Pair computers and configure builds](docs/setup.md) | [Private rules](GUIDE.md#your-private-layer) | [Linux, macOS and manual setup](GUIDE.md#install) | [All tools](GUIDE.md)
