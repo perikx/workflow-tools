@@ -73,12 +73,12 @@ It finds a CLI by its configuration folder. A CLI without its folder is skipped.
 
 - **Instruction files.** The installer writes the rules between `<!-- workflow-tools:begin -->` and `<!-- workflow-tools:end -->`. Text outside these markers stays as it is. Each CLI gets a full copy: `rules/AGENTS.md`, then `overlays/<cli>.md`, then your private layer. In the copy, `<workflow-tools>` becomes the path of this folder.
 - **Skills.** Each skill folder gets a link in the skills folder of the CLI: a junction on Windows, a symbolic link on macOS and Linux. The installer changes and removes only links that it made. A folder or link that you made stays as it is, and the installer reports it.
-- **Hooks** (only with `--hooks`). The installer adds two hooks and a deny list to `settings.json` of Claude Code. It records each entry that it added and removes only those.
-- **State and backups.** `~/.workflow-tools/state.json` records what the installer owns. Before it changes a file, it copies the file to `~/.workflow-tools/backups/<time>/`. It saves the state before each change, so a run that stops halfway can be repeated or uninstalled. Only one run at a time can change a home: a second run stops with exit 2. Set `WORKFLOW_TOOLS_HOME` to use another folder.
+- **Hooks** (only with `--hooks`). The installer adds two hooks and a deny list to `settings.json` of Claude Code. It records each entry that it added and removes only those. When you copied one of these entries, your copy stays. The run stops when a hook script in `tools/claude-hooks` is missing.
+- **State and backups.** `~/.workflow-tools/state.json` records what the installer owns. Before it changes a file, it copies the file to `~/.workflow-tools/backups/<time>/`. Before each change, it records the change as pending. When a run stops halfway, the next run compares each pending change with the disk and claims only what it finds there. Only one run at a time can change a home: a second run stops with exit 2. The lock is `~/.workflow-tools/lock`. The installer removes a lock only when it wrote it and its process has ended. Set `WORKFLOW_TOOLS_HOME` to use another folder.
 
-When you edit the block in an instruction file by hand, the next run stops and reports a conflict. Move your text to your private layer, then run with `--force`. A file that changes while the installer runs is not written: run again.
+When you edit the block in an instruction file by hand, the next run stops and reports a conflict. Move your text to your private layer, then run with `--force`. A file that changes while the installer runs is not written: run again. An editor that saves in the last moment before the installer replaces the file can still lose that save, so close edits to these files before a run.
 
-The installer reads and writes UTF-8 only. It reports a UTF-16 file and does not change it.
+The installer reads and writes UTF-8 only. It reports a UTF-16 file, or a file with NUL bytes, and does not change it. It keeps a byte order mark and your line ends: the block uses CRLF when the file has CRLF. In `settings.json`, it stops when a number is too large to keep exactly (larger than 2^53). Write such a number as a string. Two CLIs that use the same instruction file also stop the run: give one of them another folder.
 
 ## Your private layer
 
@@ -98,9 +98,9 @@ local/
 
 ## Third-party skills
 
-[third-party.json](third-party.json) lists skills from other projects with their source and a pinned commit. They are not copied into this repository. `--external` fetches each pinned commit into `~/.workflow-tools/external/` and links the skills. It downloads only the skill folders, not the full repository. The taste-skill folder is about 120 MB, because it contains about 3,000 image and asset files. Read a skill before you install it: a skill is an instruction to your agent.
+[third-party.json](third-party.json) lists skills from other projects with their source and a pinned commit. They are not copied into this repository. `--external` fetches each pinned commit into `~/.workflow-tools/external/<id>-<commit>/` and links the skills. It downloads only the skill folders, not the full repository. The folder contains plain files and no Git data. The file `.workflow-tools.json` in it lists the hash of each file. The taste-skill folder is about 120 MB, because it contains about 3,000 image and asset files. Read a skill before you install it: a skill is an instruction to your agent.
 
-The installer uses only checkouts that it made. When `~/.workflow-tools/external/<id>` exists and the installer did not make it, or when you changed files in it, the installer reports a conflict and does not change, link or delete the folder. To get the pinned version again, keep your changes elsewhere and delete the folder.
+The installer uses and deletes a checkout only when all its files match that list. When you changed, added or removed a file, the installer reports a conflict, removes the links to its skills and keeps the folder. To get the pinned version again, keep your changes elsewhere and delete the folder. A folder that the installer did not make is reported and kept. A `.partial-*` folder is left from a fetch that stopped: you can delete it.
 
 | Skill | Source | License |
 | --- | --- | --- |
