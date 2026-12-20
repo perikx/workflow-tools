@@ -4,6 +4,8 @@ Keep the same rules and skills when you switch between Claude Code, Codex, Gemin
 
 Keep [private rules](GUIDE.md#your-private-layer) outside the shared checkout.
 
+[Windows setup](docs/setup.md) | [12-second pool demo](docs/pool-demo.mp4)
+
 ## Quick start
 
 The installer requires Git and Node.js 22 or newer.
