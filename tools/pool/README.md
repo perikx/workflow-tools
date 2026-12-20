@@ -22,9 +22,23 @@ Push the feature branch first. The coordinator fetches both tips, computes a mer
 
 **Only run trusted branches and trusted configuration.** A checkout is not a sandbox. Build scripts have the worker account's access. Use a dedicated account without production credentials. Give remote workers read access only. Do not feed fork submissions into this queue.
 
-## Dashboard
+## Terminal
 
-Run `python pool.py --config ~/pool.json dashboard` and open the printed local URL. Keep the URL private. The page shows worker load, queued branches and the last 100 checks for this repository and base. It reads the pool every five seconds. The revision is the feature tip. Duration includes checkout and checks. Failed jobs keep their output in the terminal. The dashboard stores no logs. A busy or unreachable worker can show as unavailable. An interrupted check is marked on the next run. Stop the server with Ctrl+C.
+Run `python pool.py --config ~/pool.json dashboard` for one report. Add `--watch` to refresh it every five seconds. Press Ctrl+C to exit. Redirecting output always prints one plain text report.
+
+```text
+Workers
+  local         Ready         12% CPU   8.5 GiB RAM free   42.0 GiB disk free
+
+Checks
+  Passed         3.2s  fix/checkout  b923e307  local
+  Failed         1.6s  fix/checkout  c23ad541  local
+
+Queue
+  feature/discount  18cac9c1
+```
+
+The report shows the last 100 checks for this repository and base. Each row identifies the branch tip. Time includes checkout and tests. The live view fits the window. Run a single report to see all rows. Test output stays in the terminal that ran the job. The next run marks interrupted checks.
 
 ## Add computers
 

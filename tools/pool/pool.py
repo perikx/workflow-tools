@@ -179,7 +179,7 @@ def main():
     for name in ("queue", "run", "remove"):
         commands.add_parser(name).add_argument("branch")
     commands.add_parser("status")
-    commands.add_parser("dashboard").add_argument("--port", type=int, default=0)
+    commands.add_parser("dashboard").add_argument("--watch", action="store_true", help="Refresh every five seconds until Ctrl+C")
     commands.add_parser("ci").add_argument("branch")
     commands.add_parser("night").add_argument("--merge", action="store_true")
     args = parser.parse_args()
@@ -188,12 +188,12 @@ def main():
     key = hashlib.sha256(json.dumps([cfg["repo"], cfg["base"]]).encode()).hexdigest()
     root = Path.home() / ".workflow-tools" / "pool" / key
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with contextlib.closing(sqlite3.connect(root / "queue.db", isolation_level=None, check_same_thread=args.action != "dashboard")) as db:
+    with contextlib.closing(sqlite3.connect(root / "queue.db", isolation_level=None)) as db:
         db.execute("CREATE TABLE IF NOT EXISTS jobs (branch TEXT PRIMARY KEY, sha TEXT NOT NULL)")
         db.execute("CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, branch TEXT, rev TEXT, host TEXT, state TEXT, started REAL, ended REAL)")
         if args.action == "dashboard":
-            from dashboard import serve
-            serve(db, lambda: rank(cfg), args.port)
+            from dashboard import display
+            display(db, lambda: rank(cfg), args.watch)
             return
         if args.action == "status":
             print(json.dumps({"hosts": rank(cfg), "jobs": db.execute("SELECT * FROM jobs ORDER BY rowid").fetchall()}))

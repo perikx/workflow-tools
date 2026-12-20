@@ -1,41 +1,51 @@
-import http.client
-import json
+import io
 import sqlite3
-import threading
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+from unittest.mock import patch
 
 import dashboard
 
 
 class Dashboard(unittest.TestCase):
-    def test_local_read_only(self):
-        db = self.enterContext(closing(sqlite3.connect(":memory:", check_same_thread=False)))
-        db.executescript("""
+    def setUp(self):
+        self.db = self.enterContext(closing(sqlite3.connect(":memory:")))
+        self.db.executescript("""
           CREATE TABLE jobs(branch,sha);
           CREATE TABLE runs(id,branch,rev,host,state,started,ended);
           INSERT INTO jobs VALUES('review','abc');
           INSERT INTO runs VALUES(1,'sample','123','builder','Failed',1,5);
+
         """)
-        server, route = dashboard.create(db, lambda: [("builder", {"error": "private log"}, False)], 0)
-        self.addCleanup(server.server_close)
-        thread = threading.Thread(target=server.serve_forever)
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(server.shutdown)
 
-        def request(url, headers=None, method="GET"):
-            with closing(http.client.HTTPConnection(*server.server_address, timeout=3)) as client:
-                client.request(method, url, headers=headers or {})
-                response = client.getresponse()
-                return response.status, response.read()
+    def probe(self):
+        return [("builder", {"error": "private log"}, False)]
 
-        self.assertEqual(request("/")[0], 404)
-        self.assertEqual(request(route, {"Host": "example.com"})[0], 403)
-        self.assertEqual(request(route, {"Origin": "https://example.com"})[0], 403)
-        self.assertEqual(request(route, method="POST")[0], 501)
-        status, data = request(route + "data")
-        self.assertEqual(status, 200)
-        self.assertNotIn(b"private log", data)
-        self.assertEqual(json.loads(data)["queue"], [["review", "abc"]])
-        self.assertEqual(json.loads(data)["runs"][0][3], "Failed")
+    def test_local_read_only(self):
+        self.db.execute('PRAGMA query_only=ON')
+        output = dashboard.report(self.db, self.probe)
+        for word in ("Unavailable", "review", "abc", "Failed", "4.0s", "builder", "sample"):
+            self.assertIn(word, output)
+        self.assertNotIn("private log", output)
+
+    def test_short_window(self):
+        self.db.executemany("INSERT INTO jobs VALUES(?,?)", [("x" * 100, "123")] * 20)
+        output = dashboard.report(self.db, self.probe, 32, 11)
+        self.assertIn("Queue  (2 of 21)", output)
+        self.assertLessEqual(len(output.splitlines()), 11)
+        self.assertTrue(all(len(line) <= 32 for line in output.splitlines()))
+
+    def test_redirect_prints_once(self):
+        self.db.execute("INSERT INTO jobs VALUES(?,?)", ("bad\033[2J", "123"))
+        with redirect_stdout(io.StringIO()) as out:
+            dashboard.display(self.db, self.probe, True)
+        self.assertNotIn("\033", out.getvalue())
+        self.assertEqual(out.getvalue().count("Workers"), 1)
+
+    def test_watch_restores_screen(self):
+        with redirect_stdout(io.StringIO()) as out, patch.object(out, "isatty", return_value=True), \
+                patch.object(dashboard.os, "name", "posix"), patch.dict("os.environ", TERM="xterm"), \
+                patch.object(dashboard.time, "sleep", side_effect=[None, KeyboardInterrupt]):
+            dashboard.display(self.db, self.probe, True)
+        self.assertEqual(out.getvalue().count("Workers"), 2)
+        self.assertTrue(out.getvalue().endswith("\033[?1049l"))

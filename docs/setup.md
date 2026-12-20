@@ -19,10 +19,10 @@ Worker and Coordinator also install Python if the launcher is missing and instal
 From the checkout run:
 
 ```powershell
-py -3 tools/pool/pool.py --config "$HOME\pool.json" dashboard
+py -3 tools/pool/pool.py --config "$HOME\pool.json" dashboard --watch
 ```
 
-Open the printed address on that computer. Stop the dashboard with Ctrl+C. Start with a [test run](../tools/pool/README.md) on a trusted branch. Configure overnight merges separately. Setup never enables pushes, opens SSH, copies credentials or starts [Agent Memory](../tools/agent-memory/README.md).
+Press Ctrl+C to leave the live view. Omit `--watch` for one report. Start with a [test run](../tools/pool/README.md) on a trusted branch. Configure overnight merges separately. Setup never enables pushes, opens SSH, copies credentials or starts [Agent Memory](../tools/agent-memory/README.md).
 
 ## Updates
 

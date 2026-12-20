@@ -4,7 +4,7 @@ Keep the same rules and skills when you switch between Claude Code, Codex, Gemin
 
 Keep [private rules](GUIDE.md#your-private-layer) outside the shared checkout.
 
-[Windows setup](docs/setup.md) | [12-second pool demo](docs/pool-demo.mp4)
+[Windows setup](docs/setup.md) | [Builds in the terminal](tools/pool/README.md#terminal)
 
 ## Quick start
 
