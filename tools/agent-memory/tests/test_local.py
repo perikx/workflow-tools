@@ -23,6 +23,20 @@ class LocalTest(unittest.TestCase):
             finally:
                 mem.conn.close()
 
+    def test_empty_scope_fails_closed(self):
+        with patch.dict(os.environ, {"AGENT_MEMORY_ONLY_ROOTS": ""}):
+            with self.assertRaises(ValueError):
+                install.server_entry()
+
+    def test_duplicate_keys_leave_config_unchanged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "config.json"
+            original = '{"a":1,"a":2}'
+            config.write_text(original)
+            with self.assertRaises(ValueError):
+                install.claude(config, False)
+            self.assertEqual(config.read_text(), original)
+
     def test_local_only(self):
         with self.assertRaises(ValueError):
             server.create_http_server(None, host="0.0.0.0", port=0)

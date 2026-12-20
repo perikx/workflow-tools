@@ -53,7 +53,7 @@ class LineResult:
 
 
 def source_roots() -> list[tuple[str, Path]]:
-    if os.environ.get("AGENT_MEMORY_ONLY_ROOTS"):
+    if "AGENT_MEMORY_ONLY_ROOTS" in os.environ:
         roots = []
         for item in os.environ["AGENT_MEMORY_ONLY_ROOTS"].split(os.pathsep):
             source, _, folder = item.partition("=")
@@ -211,7 +211,7 @@ def parse_codex(d: dict) -> LineResult:
     t = d.get("type")
     p = d.get("payload") or {}
     ts = d.get("timestamp")
-    if t in ("session_meta", "turn_context"):
+    if t in ("session_meta", "turn_context") and isinstance(p, dict):
         r.cwd = p.get("cwd")
         return r
     if t != "response_item" or not isinstance(p, dict):

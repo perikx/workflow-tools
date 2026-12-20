@@ -13,12 +13,16 @@ NAME = "agent-memory"
 
 def server_entry() -> dict:
     env = {"PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    if "AGENT_MEMORY_ONLY_ROOTS" in os.environ:
+        from .parse import source_roots
+        if not all(folder.is_absolute() for _, folder in source_roots()):
+            raise ValueError("Use absolute paths to register transcript folders")
     for name in ("AGENT_MEMORY_ONLY_ROOTS", "AGENT_MEMORY_DB"):
         if os.environ.get(name):
             env[name] = os.environ[name]
     return {
         "command": sys.executable,
-        "args": ["-m", "agent_memory", "serve"],
+        "args": ["-P", "-m", "agent_memory", "serve"],
         "env": env,
     }
 
@@ -34,15 +38,22 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp.name, path)
 
 
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Remove duplicate keys from the config before registration")
+    return result
+
+
 def claude(config: Path, check: bool, url: str | None = None) -> str:
     want = {"type": "http", "url": url} if url else {"type": "stdio", **server_entry()}
-    data = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
+    data = json.loads(config.read_text(encoding="utf-8"), object_pairs_hook=unique_keys) if config.exists() else {}
     if data.get("mcpServers", {}).get(NAME) == want:
         return "ok"
     if check:
         return "MISSING (run install without --check)"
     data.setdefault("mcpServers", {})[NAME] = want
-    _atomic_write(config, json.dumps(data, indent=2, ensure_ascii=False))
+    _atomic_write(config, json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False))
     return "written"
 
 
