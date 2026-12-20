@@ -1,0 +1,4 @@
+/local/
+/node_modules/
+__pycache__/
+*.workflow-tools-*.tmp
