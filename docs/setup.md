@@ -13,6 +13,12 @@ Run the [Windows command](../README.md#windows) once per computer. It runs the p
 
 Setup adds the command folder to your user PATH. It installs missing agent commands with npm or uv for Vibe. Gemini CLI and Antigravity share one rules folder. Deselecting an agent stops wizard updates for it and keeps its files. The installer keeps your existing private layer. Keep custom home variables persistent.
 
+## Start work
+
+After you apply the settings, the wizard checks local Claude Code and Codex accounts. Choose **Manage sign-in** to use the agent's login command. The provider can require a browser. Setup does not copy credentials. For Gemini CLI, OpenCode and Mistral Vibe, sign in inside the agent.
+
+Run `workflow.cmd` from your project. **Open an agent** starts one selected program. **Start a review task** uses your saved team. Choose **Change settings** to change roles or access. Use `workflow.cmd info` for a plain summary or `workflow.cmd accounts` to check accounts.
+
 ## Pair computers
 
 Use an existing, trusted SSH account on the main computer. The other computer needs OpenSSH, a working login key and the verified host key in known_hosts. The SSH session must start in the account's home with Node on PATH and the default checkout. Only use computers you trust with shell access to this account.
@@ -25,13 +31,30 @@ One code permits one exchange. SSH authenticates the account and host. The devic
 
 ## Options
 
-**Agent Memory** indexes local Claude and Codex logs in plaintext, including any secrets in them. Run `workflow.cmd memory "search text"` to refresh and search the index. Turning it off keeps the database in `~/.workflow-tools/workstation-memory.db`. Setup does not register a server with agents.
+### Agent Memory
+
+Select **Agent Memory** to index local Claude and Codex logs in plaintext, including any secrets in them. Run `workflow.cmd memory "search text"` to refresh and search the index. Turning it off keeps the database in `~/.workflow-tools/workstation-memory.db`. Setup does not open a port.
+
+Leave the access list empty for local search only. Select Claude Code or Codex to attach the index to sessions that Workflow starts with that client, including review roles. This grants access to the entire index. The list controls which clients get access, not which logs go into the index. It leaves your existing client settings and other memory connections unchanged.
+
+For other MCP clients, choose one of these methods.
+
+* For a trusted MCP client, set the command to `node.exe`. Use the full path to `workflow.mjs` in your setup checkout as the first argument and `memory-mcp` as the second. This uses standard input and output. Each client starts its own process with the same index.
+* To share one process, run `workflow.cmd memory-server` and confirm. Use the printed HTTP address for this session only. Any program on this computer can read the index and change facts without a login. Press Ctrl+C to stop the server.
+
+Clients can send results to their model providers. Stop running clients and servers before you disable memory. Pairing never transfers this index. See [Agent Memory](../tools/agent-memory/README.md) for source folders and retention.
+
+### Berry review roles
+
+Select **Berry review team**. With Claude Code and Codex, accept the suggested team or choose who writes code, tests, finds bugs, verifies results and fixes failures. If you select only one of these agents, it takes each role in a separate session. Run `workflow.cmd berry check` to check account status. Review [the roles and provider requirements](../tools/berry/README.md) first.
+
+### Updates and builds
 
 **Automatic updates** run hourly on a clean main checkout. They apply rules only to selected agents. Use setup to turn them off.
 
 **Build Pool** can check workflow-tools locally. For your own project, choose a trusted [pool file](../tools/pool/README.md). List remote workers only after you verify SSH access from the main computer. Confirm them separately. The wizard uses `py` on remote Windows workers. Set `POOL_REMOTE_PYTHON` for another interpreter. Only use trusted code and commands without credentials. A change to this file requires another review in setup.
 
-Use `workflow.cmd run branch-name` for one check or `workflow.cmd status --watch` for the live dashboard. **Night merges** default to off. On the main computer, choose a pool file with `allow_merge` set to true and select the 01:05 task. It pushes tested commits from `workflow.cmd queue branch-name` directly to the base branch without checking PR reviews. Turn it off in setup before uninstalling.
+Commit and push your changes before you use **Build Pool** in the menu. Check the listed project and base branch. Use `workflow.cmd run branch-name` for one check or `workflow.cmd status --watch` for the live dashboard. **Night merges** default to off. On the main computer, choose a pool file with `allow_merge` set to true and select the 01:05 task. It pushes tested commits from `workflow.cmd queue branch-name` directly to the base branch without checking PR reviews. Turn it off in setup before uninstalling.
 
 ## Scripted setup
 

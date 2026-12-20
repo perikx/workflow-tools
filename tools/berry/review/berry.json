@@ -1,0 +1,12 @@
+{
+  "name": "workflow-tools.review",
+  "description": "Implement a change, test it independently and wait for human review.",
+  "main": "main.mjs#main",
+  "entries": {
+    "implement": "implement.md",
+    "tests": "tests.md",
+    "hunt": "hunt.md",
+    "verify": "verify.md",
+    "fix": "fix.md"
+  }
+}

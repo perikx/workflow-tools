@@ -74,8 +74,8 @@ if ($Interactive) {
         [Environment]::SetEnvironmentVariable('Path',($userPath.TrimEnd(';') + ';' + $bin).TrimStart(';'),'User')
     }
     if ($bin -notin ($env:Path -split ';')) { $env:Path += ";$bin" }
-    if ($LASTEXITCODE -eq 4) { throw 'Setup saved. The optional connection step did not finish.' }
-    Write-Output 'Run workflow.cmd for an overview.'
+    if ($LASTEXITCODE -eq 4) { throw 'Setup saved. The selected action did not finish. Run workflow.cmd to retry.' }
+    Write-Output 'Run workflow.cmd in your project to start.'
     return
 }
 if ($Role -ne 'Developer') {

@@ -428,7 +428,7 @@ def serve_http(host: str = DEFAULT_HOST, port: int | None = None, background_ing
     if host != DEFAULT_HOST:
         raise ValueError("Use 127.0.0.1 for local memory")
     bind_port = default_port() if port is None else port
-    existing = health_check(host, bind_port)
+    existing = health_check(host, bind_port) if bind_port else None
     if existing:
         print(f"agent-memory: daemon already running on http://{host}:{bind_port} (pid {existing.get('pid')})", file=sys.stderr, flush=True)
         return

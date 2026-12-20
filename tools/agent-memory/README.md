@@ -2,6 +2,8 @@
 
 Search Claude Code and Codex transcripts on this machine. Requires Python 3.11 or later with SQLite FTS5. Run these commands from `tools/agent-memory`.
 
+If you selected Agent Memory in the Windows wizard, use [the workstation commands](../../docs/setup.md#agent-memory). The Python commands below use a separate database by default.
+
 ```sh
 python -m agent_memory ingest
 python -m agent_memory search "why did we change the parser"
