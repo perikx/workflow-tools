@@ -1,0 +1,7 @@
+{
+  "repo": "https://github.com/perikx/workflow-tools.git",
+  "base": "main",
+  "hosts": ["local"],
+  "steps": [["node", "scripts/test.mjs"]],
+  "allow_merge": false
+}

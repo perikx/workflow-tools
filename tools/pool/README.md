@@ -22,6 +22,24 @@ Push the feature branch first. The coordinator fetches both tips, computes a mer
 
 **Only run trusted branches and trusted configuration.** A checkout is not a sandbox. Build scripts have the worker account's access. Use a dedicated account without production credentials. Give remote workers read access only. Do not feed fork submissions into this queue.
 
+## Terminal
+
+Run `python pool.py --config ~/pool.json dashboard` for one report. Add `--watch` to refresh it every five seconds. Press Ctrl+C to exit. Redirecting output always prints one plain text report.
+
+```text
+Workers
+  local         Ready         12% CPU   8.5 GiB RAM free   42.0 GiB disk free
+
+Checks
+  Passed         3.2s  fix/checkout  b923e307  local
+  Failed         1.6s  fix/checkout  c23ad541  local
+
+Queue
+  feature/discount  18cac9c1
+```
+
+The report shows the last 100 checks for this repository and base. Each row identifies the branch tip. Time includes checkout and tests. The live view fits the window. Run a single report to see all rows. Test output stays in the terminal that ran the job. The next run marks interrupted checks.
+
 ## Add computers
 
 Put this checkout at `workspace/workflow-tools` under the SSH account's home. Verify the SSH host key and configure unattended key login. Add an SSH alias to hosts, for example `["local", "builder"]`. The coordinator calls python3 on the worker. Use POOL_REMOTE_PYTHON and POOL_REMOTE_SCRIPT for other paths without spaces. Use the same tool revision and compatible Git versions on all computers.

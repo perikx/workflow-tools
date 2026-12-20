@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {sync} from "../sync.mjs";
+
+test("sync follows main, keeps local work and verifies the install", t => {
+  const dir = mkdtempSync(join(tmpdir(),"workflow sync "));
+  const env = process.env.WORKFLOW_TOOLS_HOME;
+  t.after(() => {
+    if (env === undefined) delete process.env.WORKFLOW_TOOLS_HOME;
+    else process.env.WORKFLOW_TOOLS_HOME = env;
+    rmSync(dir,{recursive:true,force:true});
+  });
+  const origin = join(dir,"source"), pc = join(dir,"pc");
+  process.env.WORKFLOW_TOOLS_HOME = dir;
+  const git = (cwd,...args) => execFileSync("git",["-c","user.name=Example","-c","user.email=user@example.com",...args],{cwd,encoding:"utf8"}).trim();
+  mkdirSync(origin);
+  git(origin,"init","-q","-b","main");
+  const script = join(origin,"install.mjs");
+  writeFileSync(script,"process.exit(1)");
+  git(origin,"add","install.mjs");
+  git(origin,"commit","-qm","first");
+  git(dir,"clone","-q",origin,pc);
+  writeFileSync(script,"import fs from 'node:fs';fs.appendFileSync(process.env.WORKFLOW_TOOLS_HOME+'/calls',process.argv[2]+' ');");
+  git(origin,"commit","-qam","second");
+  assert.throws(()=>sync(pc,origin),/No active/);
+  writeFileSync(join(dir,"state.json"),"{}");
+  assert.throws(()=>sync(pc,"different"),/Unexpected origin/);
+  sync(pc,origin);
+  assert.equal(git(pc,"rev-parse","HEAD"),git(origin,"rev-parse","HEAD"));
+  assert.equal(readFileSync(join(dir,"calls"),"utf8"),"--apply --check ");
+  sync(pc,origin,true);
+  assert.equal(readFileSync(join(dir,"calls"),"utf8"),"--apply --check ");
+  writeFileSync(script,"import fs from 'node:fs';fs.appendFileSync(process.env.WORKFLOW_TOOLS_HOME+'/scope',process.argv.slice(2).join(' ')+'\\n');");
+  git(origin,"commit","-qam","scoped");
+  sync(pc,origin,false,["codex","gemini"]);
+  assert.equal(readFileSync(join(dir,"scope"),"utf8"),"--apply --cli codex,gemini\n--check --cli codex,gemini\n");
+  git(pc,"switch","-qc","feature");
+  assert.throws(()=>sync(pc,origin),/Switch to main/);
+  git(pc,"switch","-q","main");
+  writeFileSync(join(pc,"install.mjs"),"local work");
+  assert.throws(()=>sync(pc,origin),/save local changes/);
+  assert.equal(readFileSync(join(pc,"install.mjs"),"utf8"),"local work");
+});
