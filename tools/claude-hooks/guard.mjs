@@ -16,6 +16,7 @@ const POWERSHELLS = new Set(["powershell", "pwsh"]);
 const CD = new Set(["cd", "set-location", "sl", "chdir", "pushd", "push-location"]);
 const PS_REMOVE = new Set(["remove-item", "ri", "del", "erase", "rd", "rmdir"]);
 const PRISMA_WRITES = [["migrate", "deploy"], ["migrate", "reset"], ["migrate", "dev"], ["migrate", "resolve"], ["db", "push"], ["db", "execute"], ["db", "seed"]];
+const MIGRATIONS_ALLOWED = "prisma-migrations";
 const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "host.docker.internal", "0.0.0.0"]);
 const HOME_KEEP = [".ssh", ".aws", ".gnupg", ".config", ".local", ".claude", ".codex", ".gemini", ".vibe", ".agents", ".workflow-tools", ".t3", ".t3/worktrees", ".t3/userdata", "workspace", "desktop", "documents", "downloads", "pictures", "videos", "music", "onedrive", "appdata", "appdata/local", "appdata/roaming"];
 const HOME_SEALED = [".ssh", ".aws", ".gnupg", ".t3/userdata"];
@@ -367,10 +368,28 @@ function dotenv(cwd) {
   return out;
 }
 
+export function allowedActions(home = homedir()) {
+  try {
+    const lines = readFileSync(path.join(home, ".workflow-tools", "guard-allow"), "utf8").split(/\r?\n/);
+    return new Set(lines.map((line) => line.trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
+function isMigration([group, action], args) {
+  if (group === "migrate") return action === "deploy" || action === "resolve";
+  if (action !== "execute") return false;
+  const at = args.findIndex((a) => a === "--file" || a.startsWith("--file="));
+  const file = at < 0 ? "" : args[at].includes("=") ? args[at].split("=").slice(1).join("=") : args[at + 1] || "";
+  return !file.includes("..") && /(^|[\\/])prisma[\\/]migrations[\\/][^\\/]+[\\/]migration\.sql$/.test(file);
+}
+
 function checkPrisma(args, env, segmentVars, cwd, ctx) {
   const words = args.filter((a) => !a.startsWith("-"));
   const hit = PRISMA_WRITES.find(([a, b]) => words[0] === a && words[1] === b);
   if (!hit) return null;
+  if (ctx.allowed?.has(MIGRATIONS_ALLOWED) && isMigration(hit, args)) return null;
   const urls = [];
   const urlFlag = args.findIndex((a) => a === "--url" || a.startsWith("--url="));
   if (urlFlag >= 0) urls.push(args[urlFlag].includes("=") ? args[urlFlag].split("=").slice(1).join("=") : args[urlFlag + 1] || "");
@@ -468,7 +487,7 @@ function stripWrappers(tokens, segmentVars, env, ctx) {
 }
 
 export function checkCommand(command, opts) {
-  const env = { HOME_DIR: opts.home ?? homedir(), vars: { ...(opts.vars ?? {}) }, base: { ...(opts.baseVars ?? {}) }, assigned: new Set() };
+  const env = { HOME_DIR: opts.home ?? homedir(), vars: { ...(opts.vars ?? {}) }, base: { ...(opts.baseVars ?? {}) }, assigned: new Set(), allowed: opts.allowed };
   const windows = opts.windows ?? process.platform === "win32";
   return walk(command, opts.cwd, env, windows, opts.powershell === true, 0, false);
 }
@@ -534,7 +553,7 @@ function walk(command, startCwd, env, windows, psTool, depth, remote) {
       }
       continue;
     }
-    const ctx = { remote, redirected: false };
+    const ctx = { remote, redirected: false, allowed: env.allowed };
     const tokens = stripWrappers(raw, segmentVars, env, ctx);
     if (!tokens.length) {
       Object.assign(env.vars, segmentVars);
@@ -678,7 +697,7 @@ async function main() {
   if (tool !== "Bash" && tool !== "PowerShell") return 0;
   const command = input.tool_input?.command;
   if (typeof command !== "string" || !command.trim()) return 0;
-  const reason = checkCommand(command, { cwd: input.cwd || process.cwd(), powershell: tool === "PowerShell", baseVars: process.env });
+  const reason = checkCommand(command, { cwd: input.cwd || process.cwd(), powershell: tool === "PowerShell", baseVars: process.env, allowed: allowedActions() });
   if (!reason) return 0;
   process.stderr.write(message(reason) + "\n");
   return 2;
