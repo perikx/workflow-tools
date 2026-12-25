@@ -39,7 +39,13 @@ function stripPrefix(tokens) {
     if (!t.length) return t;
     if (/^[A-Za-z_]\w*=/.test(t[0]) || WRAP.has(base(t[0]))) {
       t = t.slice(1);
-      while (t.length && t[0].startsWith("-")) t = t.slice(/^-[uCS]$|^--(unset|chdir)$/.test(t[0]) ? 2 : 1);
+      while (t.length && t[0].startsWith("-")) t = t.slice(/^-[uCSn]$|^--(unset|chdir|adjustment)$/.test(t[0]) ? 2 : 1);
+      continue;
+    }
+    if (base(t[0]) === "flock") {
+      let i = 1;
+      while (i < t.length && t[i].startsWith("-")) i += /^-[wE]$|^--(timeout|wait|conflict-exit-code)$/.test(t[i]) ? 2 : 1;
+      t = t.slice(i + 1);
       continue;
     }
     if (base(t[0]) === "timeout") {
@@ -121,6 +127,7 @@ function segmentIsCheck(raw, depth) {
     while (i < args.length && args[i].startsWith("-")) i += /^-[bcDEeFIiJLlmOopQRSWw]$/.test(args[i]) ? 2 : 1;
     return inner(args.slice(i + 1).join(" "));
   }
+  if (cmd === "surface-lauf") return inner(args.join(" "));
   if (TOOLS.has(cmd)) return true;
   if (cmd === "prettier") return args.includes("--check");
   if (FIRST_ARG[cmd]) return FIRST_ARG[cmd].test(args.find((a) => !a.startsWith("-")) ?? "");

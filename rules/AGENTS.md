@@ -68,7 +68,7 @@ These rules apply to every coding agent that workflow-tools installs them for. A
 
 ## Tools
 
-- Run tests, builds and lints through quiet-run: `node <workflow-tools>/tools/quiet-run/quiet-run.mjs --label <name> -- <command>`. Add `--shell` for a command line with `&&` or pipes. It prints a short result and the path of the full log. Read the log only when the short result is not enough.
+- Run every test, lint, typecheck and build through quiet-run, also for one test file and inside a longer command line: `node <workflow-tools>/tools/quiet-run/quiet-run.mjs --label <name> -- <command>`. Put `flock`, `timeout` and `nice` after the `--`. Add `--shell` for a command line with `&&` or pipes. Never pipe a check into `tail`, `head` or `grep`: the pipe replaces the exit code, so a red run looks green. quiet-run already prints a short result and the path of the full log. Read the log only when the short result is not enough. Write briefs for other sessions with the same command.
 - A build, test and fix loop with slow tests can run unattended in phase-runner: `node <workflow-tools>/tools/phase-runner/phase-runner.mjs --help` shows the options.
 - Skills from workflow-tools are linked into the skill folder of each CLI. Load a skill before a task that matches its description.
 
