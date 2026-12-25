@@ -48,7 +48,7 @@ These rules apply to every coding agent that workflow-tools installs them for. A
 - Make a branch first, named `type/short-kebab-slug`, unless the user asks for a commit to the default branch. The rules of the project win.
 - Make one verified logical change per commit. Stage only your own paths. Never stage everything on a shared working tree. Never commit secrets, `.env` files, build output or scratch files.
 - Commit subject: `type(scope): summary`, imperative, lowercase, 50 characters or fewer. Add a body that wraps near 72 columns when the reason is not obvious.
-- Link every pull request you mention.
+- Link every pull request at every mention, also in headings, tables, bold text and the second time: `[#1234](https://github.com/<owner>/<repo>/pull/1234)`. Before you send a report, look for a `#` with digits that is not inside a link.
 - Remove each worktree that you made when you finish.
 
 ## Writing
