@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkCommand, gitInfo, tokenize } from "./guard.mjs";
+import { allowedActions, checkCommand, gitInfo, tokenize } from "./guard.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const WIN = { cwd: "C:\\Users\\alex\\.t3\\worktrees\\repo\\feat-x", home: "C:\\Users\\alex", windows: true };
@@ -222,6 +222,26 @@ test("prisma reads variables, wrappers and the .env file", () => {
     assert.match(blocked("DATABASE_URL=postgres://t@localhost/t pnpm prisma migrate deploy", opts) ?? "", /prisma/);
     writeFileSync(join(dir, ".env"), "DATABASE_URL=postgres://t@localhost:5432/t\nDIRECT_URL=postgres://t@127.0.0.1:5432/t\n");
     assert.equal(blocked("pnpm prisma migrate deploy", opts), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the machine owner can allow migrations, and nothing beyond them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-allow-"));
+  try {
+    assert.equal(allowedActions(dir).size, 0);
+    mkdirSync(join(dir, ".workflow-tools"));
+    writeFileSync(join(dir, ".workflow-tools", "guard-allow"), "prisma-migrations\n");
+    const opts = { ...LINUX, allowed: allowedActions(dir) };
+    const remote = "DIRECT_URL=postgres://u:p@db.abc.supabase.co:5432/postgres pnpm exec prisma";
+    for (const cmd of ["migrate deploy", "migrate resolve --applied x", "db execute --file prisma/migrations/2026_x/migration.sql", "db execute --file=./prisma/migrations/2026_x/migration.sql"]) {
+      assert.equal(blocked(`${remote} ${cmd}`, opts), null, cmd);
+      assert.match(blocked(`${remote} ${cmd}`, LINUX) ?? "", /prisma/, cmd);
+    }
+    for (const cmd of ["migrate reset", "migrate dev", "db push", "db seed", "db execute --stdin", "db execute --file x.sql", "db execute --file prisma/migrations/../migrations/x/migration.sql"]) {
+      assert.match(blocked(`${remote} ${cmd}`, opts) ?? "", /prisma/, cmd);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
