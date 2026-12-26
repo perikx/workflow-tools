@@ -49,6 +49,31 @@ class MemoryTest(unittest.TestCase):
         with open(self.transcript, mode, encoding="utf-8") as f:
             f.write(text)
 
+    def test_background_ingest_survives_a_folder_that_vanishes(self):
+        from unittest import mock
+        from agent_memory import server
+        self.write(claude_line("user", "Nach dem Fehler gelesen"))
+        scan = self.store.discover_files
+        calls = []
+
+        def vanishing():
+            calls.append(1)
+            if len(calls) == 1:
+                raise FileNotFoundError(2, "No such file or directory", "gone")
+            return scan()
+
+        with mock.patch.object(server, "INGEST_INTERVAL", 0.01), \
+                mock.patch.object(self.store, "discover_files", vanishing), \
+                mock.patch("sys.stderr"):
+            mem = server.Memory()
+            deadline = time.monotonic() + 5
+            count = 0
+            while not count and time.monotonic() < deadline:
+                time.sleep(0.02)
+                count = self.conn.execute("SELECT count(*) FROM events").fetchone()[0]
+            mem.conn.close()
+        self.assertEqual(count, 1)
+
     def test_ingest_is_incremental_and_waits_for_complete_lines(self):
         self.write(claude_line("user", "Ich wohne in Berlin"))
         self.write(claude_line("assistant", [{"type": "text", "text": "Notiert"},

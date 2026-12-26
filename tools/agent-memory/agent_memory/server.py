@@ -141,7 +141,7 @@ class Memory:
         while True:
             try:
                 store.ingest(conn)
-            except sqlite3.Error as e:
+            except Exception as e:
                 print(f"agent-memory: ingest failed: {e}", file=sys.stderr, flush=True)
             time.sleep(INGEST_INTERVAL)
 
