@@ -24,6 +24,7 @@ function sandbox(t) {
   write(path.join(repo, "skills", "demo", "SKILL.md"), "---\nname: demo\n---\n");
   write(path.join(repo, "tools", "claude-hooks", "guard.mjs"), "");
   write(path.join(repo, "tools", "claude-hooks", "stop-check.mjs"), "");
+  write(path.join(repo, "tools", "claude-hooks", "command-check.mjs"), "");
   fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
   fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
   const lines = [];
@@ -251,7 +252,7 @@ test("hooks move with the repository and do not duplicate", (t) => {
   run({ argv: ["--apply"], repo: moved, home: s.home, env: {}, hostname: "Box-1", out: (l) => lines.push(l) });
   const settings = JSON.parse(s.read(file));
   assert.equal(settings.hooks.Stop.length, 1);
-  assert.equal(settings.hooks.PreToolUse.length, 1);
+  assert.equal(settings.hooks.PreToolUse.length, 2);
   assert.ok(settings.hooks.Stop[0].hooks[0].args[0].includes("/repo2/"));
   assert.ok(fs.existsSync(path.join(s.home, ".claude", "skills", "demo", "SKILL.md")));
   assert.match(fs.realpathSync(path.join(s.home, ".claude", "skills", "demo")), /repo2/);
