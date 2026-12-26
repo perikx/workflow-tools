@@ -8,6 +8,8 @@ const none = () => [];
 test("sends plain and piped checks to quiet-run", () => {
   for (const c of [
     "pnpm typecheck",
+    "pnpm vitest run lib/a.test.ts | tail -5",
+    "pnpm oxlint a.ts",
     "pnpm exec vitest run lib/a.test.ts 2>&1 | tail -20",
     "cd /repo && flock /tmp/x.lock timeout 100 nice -n 15 pnpm exec vitest run lib",
     "(pnpm exec oxlint a.ts)",

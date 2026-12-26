@@ -137,7 +137,7 @@ function segmentIsCheck(raw, depth) {
     while (i < args.length && args[i].startsWith("-")) i += PM_VALUE.has(args[i]) ? 2 : 1;
     if (args[i] === "run" || args[i] === "run-script") i++;
     if (cmd === "yarn" && args[i] === "workspace") i += 2;
-    return SCRIPT.test(args[i] ?? "");
+    return SCRIPT.test(args[i] ?? "") || (cmd !== "npm" && inner(args.slice(i).join(" ")));
   }
   if (/^python[\d.]*$|^py$/.test(cmd)) {
     const mi = args.indexOf("-m");
