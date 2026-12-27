@@ -71,7 +71,7 @@ class MemoryTest(unittest.TestCase):
             while not count and time.monotonic() < deadline:
                 time.sleep(0.02)
                 count = self.conn.execute("SELECT count(*) FROM events").fetchone()[0]
-            mem.conn.close()
+            mem.close()
         self.assertEqual(count, 1)
 
     def test_ingest_is_incremental_and_waits_for_complete_lines(self):
