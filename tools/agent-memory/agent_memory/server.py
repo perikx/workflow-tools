@@ -3,7 +3,6 @@ import os
 import sqlite3
 import sys
 import threading
-import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -123,8 +122,16 @@ class Memory:
     def __init__(self, background_ingest: bool = True):
         self.conn = store.connect()
         self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.ingest_thread = threading.Thread(target=self._ingest_loop, daemon=True)
         if background_ingest:
-            threading.Thread(target=self._ingest_loop, daemon=True).start()
+            self.ingest_thread.start()
+
+    def close(self) -> None:
+        self.stopped.set()
+        if self.ingest_thread.is_alive():
+            self.ingest_thread.join()
+        self.conn.close()
 
     def _touch_facts_if_free(self, ids: list[int]) -> None:
         with self.lock:
@@ -138,12 +145,13 @@ class Memory:
 
     def _ingest_loop(self):
         conn = store.connect()
-        while True:
+        while not self.stopped.is_set():
             try:
                 store.ingest(conn)
-            except sqlite3.Error as e:
+            except Exception as e:
                 print(f"agent-memory: ingest failed: {e}", file=sys.stderr, flush=True)
-            time.sleep(INGEST_INTERVAL)
+            self.stopped.wait(INGEST_INTERVAL)
+        conn.close()
 
     def instructions(self) -> str:
         facts = store.hot_facts(self.conn)
